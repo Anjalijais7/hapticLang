@@ -2,10 +2,23 @@ package com.anjali.hapticlang.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+val HapticBackground = Color(0xFF0A0A0A)
+val HapticNavBackground = Color(0xFF121212)
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val HapticCardBase = Color(0xFF161616)
+val HapticCardGradientTop = Color(0xFF1E1E1E)
+val HapticCardGradientBottom = Color(0xFF121212)
+
+val HapticNestedSurface = Color(0xFF232323)
+val HapticPillDark = Color(0xFF262626)
+val HapticInactiveTrack = Color(0xFF3A3A3A).copy(alpha = 0.60f)
+val HapticBorder = Color.White.copy(alpha = 0.08f)
+
+val HapticLime = Color(0xFFCBF43A)
+val HapticLimeBright = Color(0xFFD9FF4D)
+val HapticLimeDeep = Color(0xFFB3DF24)
+
+val HapticWhite = Color(0xFFFFFFFF)
+val HapticSecondaryText = Color(0xFF8E8E8E)
+val HapticNearBlack = Color(0xFF0A0A0A)
+val HapticError = Color(0xFFE5534B)

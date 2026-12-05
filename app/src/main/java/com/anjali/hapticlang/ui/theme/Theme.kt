@@ -1,57 +1,58 @@
 package com.anjali.hapticlang.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+private val HapticDarkColorScheme = darkColorScheme(
+    primary = HapticLime,
+    onPrimary = HapticNearBlack,
+    primaryContainer = HapticNestedSurface,
+    onPrimaryContainer = HapticWhite,
+    secondary = HapticPillDark,
+    onSecondary = HapticWhite,
+    secondaryContainer = HapticNestedSurface,
+    onSecondaryContainer = HapticWhite,
+    tertiary = HapticLime,
+    onTertiary = HapticNearBlack,
+    tertiaryContainer = HapticNestedSurface,
+    onTertiaryContainer = HapticLime,
+    background = HapticBackground,
+    onBackground = HapticWhite,
+    surface = HapticCardBase,
+    onSurface = HapticWhite,
+    surfaceVariant = HapticNestedSurface,
+    onSurfaceVariant = HapticSecondaryText,
+    surfaceContainerLowest = HapticBackground,
+    surfaceContainerLow = HapticNavBackground,
+    surfaceContainer = HapticCardBase,
+    surfaceContainerHigh = HapticCardGradientTop,
+    surfaceContainerHighest = HapticCardBase,
+    outline = HapticBorder,
+    outlineVariant = HapticBorder,
+    error = HapticError,
+    onError = HapticWhite,
+    errorContainer = HapticError.copy(alpha = 0.20f),
+    onErrorContainer = HapticWhite
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+private val HapticShapes = Shapes(
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun HapticLangTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = HapticDarkColorScheme,
         typography = Typography,
+        shapes = HapticShapes,
         content = content
     )
 }

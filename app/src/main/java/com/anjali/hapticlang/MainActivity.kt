@@ -2,23 +2,28 @@ package com.anjali.hapticlang
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,11 +36,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
@@ -43,12 +54,21 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.anjali.hapticlang.di.AppContainer
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.ui.HapticLangViewModel
+import com.anjali.hapticlang.ui.components.NestedCard
 import com.anjali.hapticlang.ui.screens.ComposerScreen
 import com.anjali.hapticlang.ui.screens.QuizScreen
 import com.anjali.hapticlang.ui.screens.ResultsScreen
 import com.anjali.hapticlang.ui.screens.SettingsScreen
 import com.anjali.hapticlang.ui.screens.TrainScreen
+import com.anjali.hapticlang.ui.theme.HapticBackground
+import com.anjali.hapticlang.ui.theme.HapticBorder
+import com.anjali.hapticlang.ui.theme.HapticError
 import com.anjali.hapticlang.ui.theme.HapticLangTheme
+import com.anjali.hapticlang.ui.theme.HapticLime
+import com.anjali.hapticlang.ui.theme.HapticNavBackground
+import com.anjali.hapticlang.ui.theme.HapticNestedSurface
+import com.anjali.hapticlang.ui.theme.HapticSecondaryText
+import com.anjali.hapticlang.ui.theme.HapticWhite
 
 private enum class AppTab(val label: String) {
     COMPOSER("Composer"),
@@ -57,6 +77,8 @@ private enum class AppTab(val label: String) {
     RESULTS("Results"),
     SETTINGS("Settings")
 }
+
+private val NavBarShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 class MainActivity : ComponentActivity() {
 
@@ -70,7 +92,10 @@ class MainActivity : ComponentActivity() {
             HapticLangViewModel.Factory(container)
         )[HapticLangViewModel::class.java]
 
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             HapticLangTheme {
                 HapticLangAppShell(viewModel = viewModel)
@@ -103,7 +128,11 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
     }
 
     if (!uiState.isLoaded) {
-        Box(modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(HapticBackground)
+        )
         return
     }
 
@@ -116,18 +145,61 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = HapticBackground,
+        topBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "HapticLang",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HapticWhite
+                )
+            }
+        },
         bottomBar = {
-            NavigationBar {
-                AppTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = {
-                            viewModel.stopPlayback()
-                            selectedTab = tab
-                        },
-                        icon = { TabIcon(tab) },
-                        label = { Text(tab.label) }
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(NavBarShape)
+                    .background(HapticNavBackground, NavBarShape)
+                    .border(width = 1.dp, color = HapticBorder, shape = NavBarShape)
+            ) {
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp
+                ) {
+                    AppTab.entries.forEach { tab ->
+                        val isSelected = activeTab == tab
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = {
+                                viewModel.stopPlayback()
+                                selectedTab = tab
+                            },
+                            icon = { TabIcon(tab) },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = HapticLime,
+                                selectedTextColor = HapticLime,
+                                indicatorColor = HapticNestedSurface,
+                                unselectedIconColor = HapticSecondaryText,
+                                unselectedTextColor = HapticSecondaryText
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -138,47 +210,54 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                 .fillMaxSize()
         ) {
             if (uiState.detectedTier == CapabilityTier.NONE) {
-                Card(
+                val bannerShape = RoundedCornerShape(20.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    )
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(bannerShape)
+                        .background(HapticError.copy(alpha = 0.16f), bannerShape)
+                        .border(1.dp, HapticError.copy(alpha = 0.45f), bannerShape)
+                        .padding(14.dp)
                 ) {
                     Text(
                         text = "This device has no vibrator, so HapticLang is running in visual-only mode",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = HapticWhite
                     )
                 }
             }
 
             if (!uiState.hasSeenVibrationHint) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
+                NestedCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "If you feel nothing, check your phone's vibration intensity and Battery Saver.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f)
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = HapticWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
-                        TextButton(onClick = viewModel::dismissVibrationHint) {
-                            Text("Got it")
+                        TextButton(
+                            onClick = viewModel::dismissVibrationHint,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = "Got it",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HapticLime
+                            )
                         }
                     }
                 }
@@ -255,22 +334,22 @@ private fun TabIcon(tab: AppTab) {
         val stroke = 1.8.dp.toPx()
         when (tab) {
             AppTab.COMPOSER -> {
-                drawRoundRect(tint, Offset(2f, size.height * 0.35f), Size(4f, size.height * 0.3f), CornerRadius(2f))
-                drawRoundRect(tint, Offset(size.width * 0.42f, size.height * 0.15f), Size(4f, size.height * 0.7f), CornerRadius(2f))
-                drawRoundRect(tint, Offset(size.width - 6f, size.height * 0.3f), Size(4f, size.height * 0.4f), CornerRadius(2f))
+                drawRoundRect(tint, Offset(2f, size.height * 0.35f), Size(4.5f, size.height * 0.3f), CornerRadius(2.5f))
+                drawRoundRect(tint, Offset(size.width * 0.40f, size.height * 0.14f), Size(4.5f, size.height * 0.72f), CornerRadius(2.5f))
+                drawRoundRect(tint, Offset(size.width - 6.5f, size.height * 0.28f), Size(4.5f, size.height * 0.44f), CornerRadius(2.5f))
             }
             AppTab.TRAIN -> {
-                drawRoundRect(tint, Offset(2f, 3f), Size(size.width - 4f, size.height - 6f), CornerRadius(3f), style = Stroke(stroke))
-                drawLine(tint, Offset(size.width / 2f, 3f), Offset(size.width / 2f, size.height - 3f), strokeWidth = stroke)
+                drawRoundRect(tint, Offset(2f, 3f), Size(size.width - 4f, size.height - 6f), CornerRadius(4f), style = Stroke(stroke))
+                drawLine(tint, Offset(size.width / 2f, 3f), Offset(size.width / 2f, size.height - 3f), strokeWidth = stroke, cap = StrokeCap.Round)
             }
             AppTab.QUIZ -> {
                 drawCircle(tint, radius = size.minDimension * 0.4f, style = Stroke(stroke))
                 drawCircle(tint, radius = size.minDimension * 0.14f)
             }
             AppTab.RESULTS -> {
-                drawRect(tint, Offset(2f, size.height * 0.55f), Size(4f, size.height * 0.35f))
-                drawRect(tint, Offset(size.width * 0.42f, size.height * 0.2f), Size(4f, size.height * 0.7f))
-                drawRect(tint, Offset(size.width - 6f, size.height * 0.4f), Size(4f, size.height * 0.5f))
+                drawRoundRect(tint, Offset(2f, size.height * 0.55f), Size(4.5f, size.height * 0.35f), CornerRadius(2.5f))
+                drawRoundRect(tint, Offset(size.width * 0.40f, size.height * 0.20f), Size(4.5f, size.height * 0.70f), CornerRadius(2.5f))
+                drawRoundRect(tint, Offset(size.width - 6.5f, size.height * 0.40f), Size(4.5f, size.height * 0.50f), CornerRadius(2.5f))
             }
             AppTab.SETTINGS -> {
                 drawCircle(tint, radius = size.minDimension * 0.36f, style = Stroke(stroke))
