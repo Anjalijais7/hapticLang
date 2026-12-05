@@ -63,7 +63,7 @@ All accuracy numbers come from a **pilot study** (at least 5 users, one phone, l
 | Full-message accuracy | reported (stretch: at least 50%) | 1.4% |
 | Improvement | post-training higher than pre-training | |
 | Chance-corrected score per field | reported as (accuracy - chance) / (1 - chance) | |
-| Message playback time | at most 3.5 s in Quiet mode, at most 4.0 s per play in any mode | |
+| Message playback time | at most 3.6 s in Quiet mode and 4.0 s per play in any mode (default profile, speedScale 1.0; see HAPTIC_SPEC.md Section 8) | |
 
 Note: 80% full-message accuracy would need about 95% accuracy on each of the four fields, which is why the headline target is per-field.
 
