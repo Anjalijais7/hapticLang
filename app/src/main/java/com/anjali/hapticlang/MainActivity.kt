@@ -4,31 +4,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -38,9 +31,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -49,7 +43,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.anjali.hapticlang.di.AppContainer
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.ui.HapticLangViewModel
-import com.anjali.hapticlang.ui.components.HapticIcons
 import com.anjali.hapticlang.ui.screens.ComposerScreen
 import com.anjali.hapticlang.ui.screens.QuizScreen
 import com.anjali.hapticlang.ui.screens.ResultsScreen
@@ -57,15 +50,12 @@ import com.anjali.hapticlang.ui.screens.SettingsScreen
 import com.anjali.hapticlang.ui.screens.TrainScreen
 import com.anjali.hapticlang.ui.theme.HapticLangTheme
 
-private enum class AppTab(
-    val label: String,
-    val icon: ImageVector
-) {
-    COMPOSER("Composer", HapticIcons.Composer),
-    TRAIN("Train", HapticIcons.Train),
-    QUIZ("Quiz", HapticIcons.Quiz),
-    RESULTS("Results", HapticIcons.Results),
-    SETTINGS("Settings", HapticIcons.Settings)
+private enum class AppTab(val label: String) {
+    COMPOSER("Composer"),
+    TRAIN("Train"),
+    QUIZ("Quiz"),
+    RESULTS("Results"),
+    SETTINGS("Settings")
 }
 
 class MainActivity : ComponentActivity() {
@@ -89,7 +79,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -127,69 +116,17 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "HapticLang",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "• ${activeTab.label}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp
-            ) {
+            NavigationBar {
                 AppTab.entries.forEach { tab ->
-                    val isSelected = activeTab == tab
                     NavigationBarItem(
-                        selected = isSelected,
+                        selected = activeTab == tab,
                         onClick = {
                             viewModel.stopPlayback()
                             selectedTab = tab
                         },
-                        icon = {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = tab.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        icon = { TabIcon(tab) },
+                        label = { Text(tab.label) }
                     )
                 }
             }
@@ -204,29 +141,17 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    shape = MaterialTheme.shapes.medium,
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer
                     )
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = HapticIcons.Warning,
-                            contentDescription = "No vibrator warning",
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = "This device has no vibrator, so HapticLang is running in visual-only mode",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                    }
+                    Text(
+                        text = "This device has no vibrator, so HapticLang is running in visual-only mode",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
 
@@ -235,7 +160,6 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer
                     )
@@ -245,90 +169,112 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                             .fillMaxWidth()
                             .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = HapticIcons.Info,
-                            contentDescription = "Vibration tip",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
                         Text(
                             text = "If you feel nothing, check your phone's vibration intensity and Battery Saver.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(
-                            onClick = viewModel::dismissVibrationHint,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
+                        TextButton(onClick = viewModel::dismissVibrationHint) {
                             Text("Got it")
                         }
                     }
                 }
             }
 
-            Crossfade(
-                targetState = activeTab,
-                animationSpec = tween(durationMillis = 200),
-                modifier = Modifier.weight(1f),
-                label = "tab_crossfade"
-            ) { tab ->
-                when (tab) {
-                    AppTab.COMPOSER -> ComposerScreen(
-                        uiState = uiState,
-                        playbackState = playbackState,
-                        onSelectEnvironment = viewModel::setEnvironment,
-                        onSelectUrgency = viewModel::setUrgency,
-                        onSelectDirection = viewModel::setDirection,
-                        onSelectDistance = viewModel::setDistance,
-                        onSelectConfirm = viewModel::setConfirm,
-                        onPlay = viewModel::playCurrent,
-                        onStop = viewModel::stopPlayback
-                    )
-                    AppTab.TRAIN -> TrainScreen(
-                        uiState = uiState,
-                        playbackState = playbackState,
-                        onPlayItem = viewModel::playTrainingItem,
-                        onStop = viewModel::stopPlayback
-                    )
-                    AppTab.QUIZ -> QuizScreen(
-                        uiState = uiState,
-                        quizPhase = quizPhase,
-                        playbackState = playbackState,
-                        onStartRound = viewModel::startQuizRound,
-                        onPlayTrial = viewModel::playQuizTrial,
-                        onSelectUrgency = viewModel::selectQuizUrgency,
-                        onSelectDirection = viewModel::selectQuizDirection,
-                        onSelectDistance = viewModel::selectQuizDistance,
-                        onSelectConfirm = viewModel::selectQuizConfirm,
-                        onSubmitTrial = viewModel::submitQuizTrial,
-                        onAdvanceAfterSubmit = viewModel::advanceAfterSubmit,
-                        onExitRound = viewModel::resetQuizToSetup,
-                        onLeaveTrial = viewModel::stopPlayback,
-                        onFinishSummary = viewModel::resetQuizToSetup
-                    )
-                    AppTab.RESULTS -> ResultsScreen(
-                        records = quizRecords,
-                        onClearAllQuizData = viewModel::clearAllQuizData
-                    )
-                    AppTab.SETTINGS -> SettingsScreen(
-                        uiState = uiState,
-                        onSelectParticipant = viewModel::selectParticipant,
-                        onSelectEnvironment = viewModel::setEnvironment,
-                        onSetForceFullStrength = viewModel::setForceFullStrength,
-                        onTestCalibration = viewModel::testCalibration,
-                        onSaveCalibration = { scale ->
-                            val isOnboarding = !uiState.hasCompletedCalibration
-                            viewModel.saveCalibration(scale)
-                            if (isOnboarding) {
-                                selectedTab = AppTab.COMPOSER
-                            }
-                        },
-                        onResetParticipantProfile = viewModel::resetActiveParticipantProfile
-                    )
-                }
+            val tabModifier = Modifier.weight(1f)
+            when (activeTab) {
+                AppTab.COMPOSER -> ComposerScreen(
+                    uiState = uiState,
+                    playbackState = playbackState,
+                    onSelectEnvironment = viewModel::setEnvironment,
+                    onSelectUrgency = viewModel::setUrgency,
+                    onSelectDirection = viewModel::setDirection,
+                    onSelectDistance = viewModel::setDistance,
+                    onSelectConfirm = viewModel::setConfirm,
+                    onPlay = viewModel::playCurrent,
+                    onStop = viewModel::stopPlayback,
+                    modifier = tabModifier
+                )
+                AppTab.TRAIN -> TrainScreen(
+                    uiState = uiState,
+                    playbackState = playbackState,
+                    onPlayItem = viewModel::playTrainingItem,
+                    onStop = viewModel::stopPlayback,
+                    modifier = tabModifier
+                )
+                AppTab.QUIZ -> QuizScreen(
+                    uiState = uiState,
+                    quizPhase = quizPhase,
+                    playbackState = playbackState,
+                    onStartRound = viewModel::startQuizRound,
+                    onPlayTrial = viewModel::playQuizTrial,
+                    onSelectUrgency = viewModel::selectQuizUrgency,
+                    onSelectDirection = viewModel::selectQuizDirection,
+                    onSelectDistance = viewModel::selectQuizDistance,
+                    onSelectConfirm = viewModel::selectQuizConfirm,
+                    onSubmitTrial = viewModel::submitQuizTrial,
+                    onAdvanceAfterSubmit = viewModel::advanceAfterSubmit,
+                    onExitRound = viewModel::resetQuizToSetup,
+                    onLeaveTrial = viewModel::stopPlayback,
+                    onFinishSummary = viewModel::resetQuizToSetup,
+                    modifier = tabModifier
+                )
+                AppTab.RESULTS -> ResultsScreen(
+                    records = quizRecords,
+                    onClearAllQuizData = viewModel::clearAllQuizData,
+                    modifier = tabModifier
+                )
+                AppTab.SETTINGS -> SettingsScreen(
+                    uiState = uiState,
+                    onSelectParticipant = viewModel::selectParticipant,
+                    onSelectEnvironment = viewModel::setEnvironment,
+                    onSetForceFullStrength = viewModel::setForceFullStrength,
+                    onTestCalibration = viewModel::testCalibration,
+                    onSaveCalibration = { scale ->
+                        val isOnboarding = !uiState.hasCompletedCalibration
+                        viewModel.saveCalibration(scale)
+                        if (isOnboarding) {
+                            selectedTab = AppTab.COMPOSER
+                        }
+                    },
+                    onResetParticipantProfile = viewModel::resetActiveParticipantProfile,
+                    modifier = tabModifier
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabIcon(tab: AppTab) {
+    val tint = LocalContentColor.current
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val stroke = 1.8.dp.toPx()
+        when (tab) {
+            AppTab.COMPOSER -> {
+                drawRoundRect(tint, Offset(2f, size.height * 0.35f), Size(4f, size.height * 0.3f), CornerRadius(2f))
+                drawRoundRect(tint, Offset(size.width * 0.42f, size.height * 0.15f), Size(4f, size.height * 0.7f), CornerRadius(2f))
+                drawRoundRect(tint, Offset(size.width - 6f, size.height * 0.3f), Size(4f, size.height * 0.4f), CornerRadius(2f))
+            }
+            AppTab.TRAIN -> {
+                drawRoundRect(tint, Offset(2f, 3f), Size(size.width - 4f, size.height - 6f), CornerRadius(3f), style = Stroke(stroke))
+                drawLine(tint, Offset(size.width / 2f, 3f), Offset(size.width / 2f, size.height - 3f), strokeWidth = stroke)
+            }
+            AppTab.QUIZ -> {
+                drawCircle(tint, radius = size.minDimension * 0.4f, style = Stroke(stroke))
+                drawCircle(tint, radius = size.minDimension * 0.14f)
+            }
+            AppTab.RESULTS -> {
+                drawRect(tint, Offset(2f, size.height * 0.55f), Size(4f, size.height * 0.35f))
+                drawRect(tint, Offset(size.width * 0.42f, size.height * 0.2f), Size(4f, size.height * 0.7f))
+                drawRect(tint, Offset(size.width - 6f, size.height * 0.4f), Size(4f, size.height * 0.5f))
+            }
+            AppTab.SETTINGS -> {
+                drawCircle(tint, radius = size.minDimension * 0.36f, style = Stroke(stroke))
+                drawCircle(tint, radius = size.minDimension * 0.13f, style = Stroke(stroke))
             }
         }
     }

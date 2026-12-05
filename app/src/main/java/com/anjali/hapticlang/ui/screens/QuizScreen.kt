@@ -4,25 +4,22 @@ import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,14 +32,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Confirm
 import com.anjali.hapticlang.domain.model.Direction
 import com.anjali.hapticlang.domain.model.Distance
-import com.anjali.hapticlang.domain.model.HapticField
 import com.anjali.hapticlang.domain.model.Urgency
 import com.anjali.hapticlang.domain.quiz.CaseState
 import com.anjali.hapticlang.domain.quiz.FieldScore
@@ -52,20 +47,13 @@ import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import com.anjali.hapticlang.ui.HapticUiState
 import com.anjali.hapticlang.ui.PlaybackState
 import com.anjali.hapticlang.ui.QuizPhase
-import com.anjali.hapticlang.ui.components.AppCard
-import com.anjali.hapticlang.ui.components.FieldChip
-import com.anjali.hapticlang.ui.components.HapticButton
-import com.anjali.hapticlang.ui.components.HapticIcons
-import com.anjali.hapticlang.ui.components.HapticOutlinedButton
-import com.anjali.hapticlang.ui.components.HapticPlayButton
-import com.anjali.hapticlang.ui.components.ScreenHeader
-import com.anjali.hapticlang.ui.components.SectionTitle
-import com.anjali.hapticlang.ui.components.StatTile
-import com.anjali.hapticlang.ui.components.StatusChip
-import com.anjali.hapticlang.ui.theme.HapticTheme
+
+private val CorrectGreen = Color(0xFF2E7D32)
+private val WrongRed = Color(0xFFC62828)
 
 /**
- * Quiz tab: Setup -> Blind trials with optional post-submit feedback -> Round Summary.
+ * Quiz tab: Setup (trial count, round type, feedback toggle, context tags) ->
+ * Blind trials with optional post-submit feedback -> Round Summary.
  */
 @Composable
 fun QuizScreen(
@@ -114,6 +102,7 @@ fun QuizScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuizSetupContent(
     uiState: HapticUiState,
@@ -129,131 +118,107 @@ private fun QuizSetupContent(
 
     val isPre = roundType == QuizRoundType.PRE
     val effectiveFeedback = QuizEngine.effectiveFeedbackEnabled(roundType, showFeedback)
-    val hasVibrator = uiState.detectedTier != CapabilityTier.NONE
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(
-            title = "Recognition Quiz",
-            subtitle = "Feel blind vibration patterns and decode all four fields."
+        Text(text = "Quiz", style = MaterialTheme.typography.headlineSmall)
+
+        OutlinedTextField(
+            value = participant,
+            onValueChange = { participant = it },
+            label = { Text("Participant label") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
         )
 
-        AppCard {
-            SectionTitle(title = "Participant")
-            OutlinedTextField(
-                value = participant,
-                onValueChange = { participant = it },
-                label = { Text("Participant label") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+        ChipGroup(
+            label = "Trial count",
+            options = QuizEngine.ALLOWED_TRIAL_COUNTS,
+            selected = trialCount,
+            labelFor = { "$it trials" },
+            onSelect = { trialCount = it }
+        )
+
+        ChipGroup(
+            label = "Round type",
+            options = QuizRoundType.entries,
+            selected = roundType,
+            labelFor = { it.label },
+            onSelect = { roundType = it }
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Show feedback after each trial",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Switch(
+                        checked = effectiveFeedback,
+                        onCheckedChange = { showFeedback = it },
+                        enabled = !isPre
+                    )
+                }
+                if (isPre) {
+                    Text(
+                        text = "No feedback in the pre-training round, so the baseline stays fair",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
-        AppCard {
-            SectionTitle(title = "Round type")
-            SegmentedGroup(
-                options = QuizRoundType.entries,
-                selected = roundType,
-                labelFor = {
-                    when (it) {
-                        QuizRoundType.PRE -> "PRE"
-                        QuizRoundType.PRACTICE -> "Practice"
-                        QuizRoundType.POST -> "POST"
-                    }
-                },
-                onSelect = { roundType = it }
-            )
+        ChipGroup(
+            label = "Phone held",
+            options = HoldingType.entries,
+            selected = holding,
+            labelFor = { it.label },
+            onSelect = { holding = it }
+        )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        ChipGroup(
+            label = "Case",
+            options = CaseState.entries,
+            selected = caseState,
+            labelFor = { it.label },
+            onSelect = { caseState = it }
+        )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Text(text = "Active Settings Recorded", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Show feedback after each trial",
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
+                    text = "Environment: ${uiState.environment.name} | Tier: ${uiState.detectedTier.name}" +
+                        if (uiState.forceFullStrength) " (full-strength)" else "",
+                    style = MaterialTheme.typography.bodySmall
                 )
-                Switch(
-                    checked = effectiveFeedback,
-                    onCheckedChange = { showFeedback = it },
-                    enabled = !isPre
-                )
-            }
-            if (isPre) {
                 Text(
-                    text = "No feedback in the pre-training round, so the baseline stays fair.",
+                    text = "Model: ${Build.MODEL ?: "Unknown"} | Speed: ${"%.2f".format(uiState.profile.speedScale)}x | Amp: ${"%.2f".format(uiState.profile.amplitudeScale)}x",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        AppCard {
-            SectionTitle(title = "Number of trials")
-            SegmentedGroup(
-                options = QuizEngine.ALLOWED_TRIAL_COUNTS,
-                selected = trialCount,
-                labelFor = { "$it trials" },
-                onSelect = { trialCount = it }
-            )
-        }
-
-        AppCard(tonal = true) {
-            SectionTitle(title = "Context")
-
-            Text(text = "Phone held", style = MaterialTheme.typography.labelLarge)
-            SegmentedGroup(
-                options = HoldingType.entries,
-                selected = holding,
-                labelFor = { it.label },
-                onSelect = { holding = it }
-            )
-
-            Text(text = "Case", style = MaterialTheme.typography.labelLarge)
-            SegmentedGroup(
-                options = CaseState.entries,
-                selected = caseState,
-                labelFor = { it.label },
-                onSelect = { caseState = it }
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatusChip(
-                    text = uiState.environment.name.lowercase().replaceFirstChar { it.uppercase() },
-                    label = "Env"
-                )
-                StatusChip(
-                    text = uiState.detectedTier.name + if (uiState.forceFullStrength) " (255)" else "",
-                    label = "Tier"
-                )
-                StatusChip(
-                    text = "${"%.2f".format(uiState.profile.speedScale)}x",
-                    label = "Speed"
-                )
-                StatusChip(
-                    text = "${"%.2f".format(uiState.profile.amplitudeScale)}x",
-                    label = "Amp"
-                )
-                StatusChip(
-                    text = Build.MODEL ?: "Unknown",
-                    label = "Model"
-                )
-            }
-        }
-
+        val hasVibrator = uiState.detectedTier != CapabilityTier.NONE
         if (!hasVibrator) {
             Text(
                 text = "Quiz playback requires a device vibrator.",
@@ -262,18 +227,15 @@ private fun QuizSetupContent(
             )
         }
 
-        HapticPlayButton(
-            label = "Start Quiz ($trialCount trials)",
-            isPlaying = false,
-            enabled = hasVibrator,
-            minHeight = 52.dp,
+        Button(
             onClick = {
                 onStartRound(participant, roundType, trialCount, effectiveFeedback, holding, caseState)
             },
-            icon = HapticIcons.Play,
-            iconDescription = "Start quiz",
+            enabled = hasVibrator,
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            Text("Start Quiz ($trialCount trials)")
+        }
     }
 }
 
@@ -302,130 +264,104 @@ private fun QuizTrialContent(
     val replaysRemaining = QuizPhase.InProgress.MAX_REPLAYS - phase.replaysUsed
     val showFeedbackColors = phase.isSubmitted && phase.feedbackEnabled
     val expected = phase.expectedMessage
-    val progressFraction = phase.currentTrialNumber.toFloat() / phase.trials.size.coerceAtLeast(1)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(
-            title = "Trial ${phase.currentTrialNumber} of ${phase.trials.size}",
-            subtitle = "${phase.participant} • ${phase.roundType.label}",
-            trailing = {
-                TextButton(
-                    onClick = onExitRound,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Exit")
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Trial ${phase.currentTrialNumber} of ${phase.trials.size}",
+                style = MaterialTheme.typography.headlineSmall
+            )
+            TextButton(onClick = onExitRound) {
+                Text("Exit")
             }
+        }
+        Text(
+            text = "${phase.participant} • ${phase.roundType.label} • Replays used: ${phase.replaysUsed} / ${QuizPhase.InProgress.MAX_REPLAYS}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        LinearProgressIndicator(
-            progress = { progressFraction },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(50))
-        )
-
+        // Play button: limited before submit; free review play after submit when feedback is ON.
         val playEnabled = hasVibrator && when {
             isPlaying -> false
             phase.isSubmitted -> phase.feedbackEnabled
             else -> !phase.hasPlayedInitial || phase.canReplay
         }
-        val buttonLabel = when {
-            !hasVibrator -> "No vibrator"
-            isPlaying -> "Playing..."
-            phase.isSubmitted && phase.feedbackEnabled -> "Play again (review)"
-            phase.isSubmitted -> "Submitted"
-            !phase.hasPlayedInitial -> "Play Pattern"
-            phase.canReplay -> "Replay ($replaysRemaining left)"
-            else -> "No replays left"
-        }
-
-        // Big centered Play button with replay count below it
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Button(
+            onClick = onPlayTrial,
+            enabled = playEnabled,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            HapticPlayButton(
-                label = buttonLabel,
-                isPlaying = isPlaying,
-                onClick = onPlayTrial,
-                enabled = playEnabled,
-                minHeight = 56.dp,
-                icon = HapticIcons.Play,
-                iconDescription = "Play trial pattern",
-                modifier = Modifier.widthIn(min = 220.dp)
-            )
-            Text(
-                text = "Replays used: ${phase.replaysUsed} of ${QuizPhase.InProgress.MAX_REPLAYS} ($replaysRemaining remaining)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            val buttonLabel = when {
+                !hasVibrator -> "No vibrator"
+                isPlaying -> "Playing..."
+                phase.isSubmitted && phase.feedbackEnabled -> "Play again (review)"
+                phase.isSubmitted -> "Submitted"
+                !phase.hasPlayedInitial -> "Play"
+                phase.canReplay -> "Replay ($replaysRemaining left)"
+                else -> "No replays left"
+            }
+            Text(buttonLabel)
         }
 
         if (showFeedbackColors) {
-            val allCorrect = phase.correctFieldCount == 4
-            val feedbackAccent = if (allCorrect) {
-                HapticTheme.fieldColors.success.accent
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-            AppCard(tonal = true, accentColor = feedbackAccent) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
                 Text(
-                    text = "${phase.correctFieldCount} of 4 fields correct",
+                    text = "${phase.correctFieldCount} of 4 correct",
                     style = MaterialTheme.typography.titleMedium,
-                    color = feedbackAccent
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(12.dp)
                 )
             }
         }
 
-        AnswerCardGroup(
-            title = "1. Urgency",
-            field = HapticField.URGENCY,
+        AnswerChipGroup(
+            label = "1. Urgency",
             options = Urgency.entries,
             selected = phase.selectedUrgency,
             expected = if (showFeedbackColors) expected.urgency else null,
             locked = phase.isSubmitted,
-            labelFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+            labelFor = { it.name },
             onSelect = onSelectUrgency
         )
 
-        AnswerCardGroup(
-            title = "2. Direction",
-            field = HapticField.DIRECTION,
+        AnswerChipGroup(
+            label = "2. Direction",
             options = Direction.entries,
             selected = phase.selectedDirection,
             expected = if (showFeedbackColors) expected.direction else null,
             locked = phase.isSubmitted,
-            labelFor = {
-                it.name.replace('_', ' ').lowercase().replaceFirstChar { c -> c.uppercase() }
-            },
+            labelFor = { it.name.replace('_', ' ') },
             onSelect = onSelectDirection
         )
 
-        AnswerCardGroup(
-            title = "3. Distance",
-            field = HapticField.DISTANCE,
+        AnswerChipGroup(
+            label = "3. Distance",
             options = Distance.entries,
             selected = phase.selectedDistance,
             expected = if (showFeedbackColors) expected.distance else null,
             locked = phase.isSubmitted,
-            labelFor = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+            labelFor = { it.name },
             onSelect = onSelectDistance
         )
 
-        AnswerCardGroup(
-            title = "4. Confirm required?",
-            field = HapticField.CONFIRM,
+        AnswerChipGroup(
+            label = "4. Confirm required?",
             options = Confirm.entries,
             selected = phase.selectedConfirm,
             expected = if (showFeedbackColors) expected.confirm else null,
@@ -435,22 +371,20 @@ private fun QuizTrialContent(
         )
 
         if (!phase.isSubmitted) {
-            HapticButton(
+            Button(
                 onClick = onSubmitTrial,
                 enabled = phase.canSubmit,
-                minHeight = 52.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Submit Answer")
+                Text("Submit")
             }
         } else {
             val isLast = phase.currentIndex == phase.trials.lastIndex
-            HapticButton(
+            Button(
                 onClick = onAdvanceAfterSubmit,
-                minHeight = 52.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (isLast) "Finish Round" else "Next Trial")
+                Text(if (isLast) "Finish" else "Next")
             }
         }
     }
@@ -463,111 +397,74 @@ private fun QuizSummaryContent(
     modifier: Modifier = Modifier
 ) {
     val summary = phase.summary
-    val avgFieldAcc = (
-        summary.urgency.accuracy +
-            summary.direction.accuracy +
-            summary.distance.accuracy +
-            summary.confirm.accuracy
-        ) / 4.0
-
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(
-            title = "Round Summary",
-            subtitle = "${phase.participant} • ${phase.roundType.label} (${summary.trialCount} trials)"
+        Text(text = "Round Summary", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = "${phase.participant} • ${phase.roundType.label} (${summary.trialCount} trials)",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Row(
+        ScoreRowCard("Urgency", summary.urgency)
+        ScoreRowCard("Direction", summary.direction)
+        ScoreRowCard("Distance", summary.distance)
+        ScoreRowCard("Confirm", summary.confirm)
+        ScoreRowCard("Full message", summary.fullMessage)
+
+        Card(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            )
         ) {
-            StatTile(
-                value = "${"%.0f".format(summary.fullMessage.accuracy * 100)}%",
-                label = "Full message (${summary.fullMessage.correct}/${summary.fullMessage.total})",
-                modifier = Modifier.weight(1f),
-                accentColor = MaterialTheme.colorScheme.primary
-            )
-            StatTile(
-                value = "${"%.0f".format(avgFieldAcc * 100)}%",
-                label = "Avg field accuracy",
-                modifier = Modifier.weight(1f),
-                accentColor = MaterialTheme.colorScheme.secondary
-            )
-        }
-
-        SectionTitle(title = "Field accuracy")
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FieldStatTile(
-                field = HapticField.URGENCY,
-                score = summary.urgency,
-                modifier = Modifier.weight(1f)
-            )
-            FieldStatTile(
-                field = HapticField.DIRECTION,
-                score = summary.direction,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FieldStatTile(
-                field = HapticField.DISTANCE,
-                score = summary.distance,
-                modifier = Modifier.weight(1f)
-            )
-            FieldStatTile(
-                field = HapticField.CONFIRM,
-                score = summary.confirm,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        AppCard(title = "How HapticLang adapted for you", tonal = true) {
-            if (phase.adaptationReasons.isEmpty()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = "No changes needed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "How HapticLang adapted for you",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-            } else {
-                phase.adaptationReasons.forEach { reason ->
+                if (phase.adaptationReasons.isEmpty()) {
                     Text(
-                        text = "• $reason",
+                        text = "No changes needed",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
+                } else {
+                    phase.adaptationReasons.forEach { reason ->
+                        Text(
+                            text = "• $reason",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
                 }
+                val versionLabel = if (phase.newVersion != phase.previousVersion) {
+                    "Profile v${phase.previousVersion} -> v${phase.newVersion}"
+                } else {
+                    "Profile v${phase.newVersion}"
+                }
+                Text(
+                    text = "$versionLabel • speed ${"%.2f".format(phase.updatedProfile.speedScale)}x, " +
+                        "gap +${phase.updatedProfile.fieldGapOffset} ms, " +
+                        "tick ${phase.updatedProfile.tickDuration} ms, " +
+                        "repeat ${phase.updatedProfile.repeatMessage}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                )
             }
-            val versionLabel = if (phase.newVersion != phase.previousVersion) {
-                "Profile v${phase.previousVersion} -> v${phase.newVersion}"
-            } else {
-                "Profile v${phase.newVersion}"
-            }
-            Text(
-                text = "$versionLabel • speed ${"%.2f".format(phase.updatedProfile.speedScale)}x, " +
-                    "gap +${phase.updatedProfile.fieldGapOffset} ms, " +
-                    "tick ${phase.updatedProfile.tickDuration} ms, " +
-                    "repeat ${phase.updatedProfile.repeatMessage}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
 
-        HapticOutlinedButton(
+        OutlinedButton(
             onClick = onStartAnother,
-            minHeight = 48.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("New Quiz Round")
@@ -576,57 +473,65 @@ private fun QuizSummaryContent(
 }
 
 @Composable
-private fun FieldStatTile(
-    field: HapticField,
-    score: FieldScore,
-    modifier: Modifier = Modifier
-) {
-    val palette = HapticTheme.fieldColors.forField(field)
-    val label = when (field) {
-        HapticField.URGENCY -> "Urgency"
-        HapticField.DIRECTION -> "Direction"
-        HapticField.DISTANCE -> "Distance"
-        HapticField.CONFIRM -> "Confirm"
-    }
-    StatTile(
-        value = "${"%.0f".format(score.accuracy * 100)}%",
-        label = "$label (${score.correct}/${score.total}) • chance ${"%.0f".format(score.chanceFloor * 100)}%",
-        delta = "adj ${"%.2f".format(score.chanceCorrected)}",
-        deltaIsPositive = if (score.chanceCorrected >= 0.5) true else null,
-        accentColor = palette.accent,
-        modifier = modifier
-    )
-}
-
-@Composable
-private fun <T> SegmentedGroup(
-    options: List<T>,
-    selected: T,
-    labelFor: (T) -> String,
-    onSelect: (T) -> Unit
-) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
+private fun ScoreRowCard(label: String, score: FieldScore) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(text = label, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = labelFor(option),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "Chance floor: ${"%.1f".format(score.chanceFloor * 100)}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${"%.0f".format(score.accuracy * 100)}% (${score.correct}/${score.total})",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "Chance-corrected: ${"%.2f".format(score.chanceCorrected)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> AnswerCardGroup(
-    title: String,
-    field: HapticField,
+private fun <T> ChipGroup(
+    label: String,
+    options: List<T>,
+    selected: T?,
+    labelFor: (T) -> String,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
+                    label = { Text(labelFor(option)) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> AnswerChipGroup(
+    label: String,
     options: List<T>,
     selected: T?,
     expected: T?,
@@ -634,17 +539,11 @@ private fun <T> AnswerCardGroup(
     labelFor: (T) -> String,
     onSelect: (T) -> Unit
 ) {
-    val fieldPalette = HapticTheme.fieldColors.forField(field)
-    val successPalette = HapticTheme.fieldColors.success
-
-    AppCard(
-        title = title,
-        accentColor = fieldPalette.accent,
-        trailing = { FieldChip(field = field) }
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
@@ -662,28 +561,21 @@ private fun <T> AnswerCardGroup(
 
                 val colors = when {
                     isSelectedCorrect -> FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = successPalette.container,
-                        selectedLabelColor = successPalette.onContainer
+                        selectedContainerColor = CorrectGreen,
+                        selectedLabelColor = Color.White
                     )
                     isSelectedWrong -> FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                        selectedContainerColor = WrongRed,
+                        selectedLabelColor = Color.White
                     )
-                    isMissedCorrect -> FilterChipDefaults.filterChipColors(
-                        containerColor = successPalette.container.copy(alpha = 0.55f),
-                        labelColor = successPalette.onContainer
-                    )
-                    else -> FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = fieldPalette.container,
-                        selectedLabelColor = fieldPalette.onContainer
-                    )
+                    else -> FilterChipDefaults.filterChipColors()
                 }
 
-                val border: BorderStroke = when {
-                    isSelectedCorrect || isMissedCorrect -> BorderStroke(1.5.dp, successPalette.accent)
-                    isSelectedWrong -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
-                    isSelected -> BorderStroke(1.5.dp, fieldPalette.accent)
-                    else -> FilterChipDefaults.filterChipBorder(enabled = true, selected = false)
+                val border: BorderStroke? = when {
+                    isSelectedCorrect -> BorderStroke(2.dp, CorrectGreen)
+                    isSelectedWrong -> BorderStroke(2.dp, WrongRed)
+                    isMissedCorrect -> BorderStroke(2.dp, CorrectGreen)
+                    else -> FilterChipDefaults.filterChipBorder(enabled = true, selected = isSelected)
                 }
 
                 FilterChip(
@@ -691,7 +583,6 @@ private fun <T> AnswerCardGroup(
                     onClick = { if (!locked) onSelect(option) },
                     colors = colors,
                     border = border,
-                    modifier = Modifier.heightIn(min = 48.dp),
                     label = { Text(chipText) }
                 )
             }

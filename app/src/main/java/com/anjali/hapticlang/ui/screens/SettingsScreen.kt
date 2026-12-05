@@ -2,24 +2,21 @@ package com.anjali.hapticlang.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,28 +30,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anjali.hapticlang.domain.encode.HapticTimings
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Environment
 import com.anjali.hapticlang.domain.profile.ProfileValidator
 import com.anjali.hapticlang.ui.HapticUiState
-import com.anjali.hapticlang.ui.components.AppCard
-import com.anjali.hapticlang.ui.components.EmptyState
-import com.anjali.hapticlang.ui.components.HapticButton
-import com.anjali.hapticlang.ui.components.HapticIcons
-import com.anjali.hapticlang.ui.components.HapticOutlinedButton
-import com.anjali.hapticlang.ui.components.HapticPlayButton
-import com.anjali.hapticlang.ui.components.ScreenHeader
-import com.anjali.hapticlang.ui.components.SectionTitle
-import com.anjali.hapticlang.ui.components.StatusChip
 import kotlin.math.roundToInt
 
 /**
- * Settings & onboarding calibration screen grouped into:
- * Device, Environment, Calibration, Profile, Adaptation history, and About.
+ * Settings & onboarding calibration screen: device calibration, capability tier, environment mode,
+ * force-full-strength toggle, active participant profile, adaptation history, reset, and About.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     uiState: HapticUiState,
@@ -88,286 +76,231 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(
-            title = "Settings & Calibration",
-            subtitle = "Tune vibration strength, environment preset, and adaptive participant profiles."
+        Text(
+            text = "Settings & Calibration",
+            style = MaterialTheme.typography.headlineSmall
         )
 
         if (!uiState.hasCompletedCalibration) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer
                 )
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = HapticIcons.Info,
-                        contentDescription = "Onboarding calibration required",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "First launch: test and save your vibration strength below before using Composer.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                Text(
+                    text = "First launch: test and save your vibration strength below before using Composer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
             }
         }
 
-        // 1. Device
-        SectionTitle(title = "Device")
-        AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Shared device calibration section
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Detected capability tier",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Amplitude Calibration (Device-wide)",
+                    style = MaterialTheme.typography.titleMedium
                 )
-                StatusChip(
-                    text = uiState.detectedTier.name,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                Text(
+                    text = "Scale: ${"%.2f".format(draftScale)}x (effective amplitude $previewAmplitude / 255)",
+                    style = MaterialTheme.typography.bodyMedium
                 )
-            }
-            Text(
-                text = tierExplanation(uiState.detectedTier),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
-                ) {
+                Slider(
+                    value = draftScale,
+                    onValueChange = {
+                        draftScale = it
+                        savedFeedback = false
+                    },
+                    enabled = canControlAmplitude,
+                    valueRange = HapticTimings.MIN_AMPLITUDE_SCALE..HapticTimings.MAX_AMPLITUDE_SCALE
+                )
+                if (!canControlAmplitude) {
                     Text(
-                        text = "Force full-strength mode",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        text = "Simulates a phone without amplitude control (amplitude 255).",
+                        text = "This phone does not report vibration strength control, so HapticLang runs in on/off mode. Message meaning never depends on strength.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
-                    checked = uiState.forceFullStrength,
-                    onCheckedChange = onSetForceFullStrength
-                )
-            }
-        }
-
-        // 2. Environment
-        SectionTitle(title = "Environment")
-        AppCard {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val envs = Environment.entries
-                envs.forEachIndexed { index, env ->
-                    SegmentedButton(
-                        selected = env == uiState.environment,
-                        onClick = { onSelectEnvironment(env) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = envs.size),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onTestCalibration(draftScale) },
+                        enabled = uiState.detectedTier != CapabilityTier.NONE,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = env.name.lowercase().replaceFirstChar { it.uppercase() },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Text("Test")
+                    }
+                    Button(
+                        onClick = {
+                            onSaveCalibration(draftScale)
+                            savedFeedback = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save")
                     }
                 }
-            }
-            Text(
-                text = environmentExplanation(uiState.environment),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        // 3. Calibration
-        SectionTitle(
-            title = "Calibration",
-            subtitle = "Shared device-wide amplitude scale"
-        )
-        AppCard {
-            Text(
-                text = "Scale: ${"%.2f".format(draftScale)}x (effective amplitude $previewAmplitude / 255)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Slider(
-                value = draftScale,
-                onValueChange = {
-                    draftScale = it
-                    savedFeedback = false
-                },
-                enabled = canControlAmplitude,
-                valueRange = HapticTimings.MIN_AMPLITUDE_SCALE..HapticTimings.MAX_AMPLITUDE_SCALE
-            )
-            if (!canControlAmplitude) {
-                Text(
-                    text = "This phone does not report vibration strength control, so HapticLang runs in on/off mode. Message meaning never depends on strength.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HapticPlayButton(
-                    label = "Test",
-                    isPlaying = false,
-                    outlined = true,
-                    enabled = uiState.detectedTier != CapabilityTier.NONE,
-                    onClick = { onTestCalibration(draftScale) },
-                    icon = HapticIcons.Play,
-                    iconDescription = "Test vibration strength",
-                    modifier = Modifier.weight(1f)
-                )
-                HapticButton(
-                    onClick = {
-                        onSaveCalibration(draftScale)
-                        savedFeedback = true
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Save")
-                }
-            }
-            if (savedFeedback) {
-                Text(
-                    text = "Calibration saved.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        // 4. Profile
-        SectionTitle(title = "Profile")
-        AppCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusChip(
-                    text = uiState.activeParticipant,
-                    label = "Participant",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                StatusChip(text = "v${uiState.profileVersion}", label = "Version")
-            }
-
-            if (uiState.knownParticipants.size > 1) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    uiState.knownParticipants.forEach { label ->
-                        FilterChip(
-                            selected = label == uiState.activeParticipant,
-                            onClick = { onSelectParticipant(label) },
-                            label = { Text(label) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
-                    }
-                }
-            }
-
-            ProfileParamRow("speedScale", "${"%.2f".format(uiState.profile.speedScale)}x")
-            ProfileParamRow("fieldGapOffset", "+${uiState.profile.fieldGapOffset} ms")
-            ProfileParamRow("tickDuration", "${uiState.profile.tickDuration} ms")
-            ProfileParamRow("repeatMessage", "${uiState.profile.repeatMessage}")
-            ProfileParamRow(
-                "amplitudeScale (shared)",
-                "${"%.2f".format(uiState.profile.amplitudeScale)}x"
-            )
-
-            HapticOutlinedButton(
-                onClick = onResetParticipantProfile,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-            ) {
-                Text("Reset this participant's profile")
-            }
-        }
-
-        // 5. Adaptation history
-        SectionTitle(title = "Adaptation history")
-        if (uiState.adaptationHistory.isEmpty()) {
-            EmptyState(
-                icon = HapticIcons.History,
-                iconContentDescription = "No adaptation history",
-                message = "No adaptation history for ${uiState.activeParticipant}",
-                hint = "Complete a quiz round to see how HapticLang tunes speed, gaps, ticks, and repetition."
-            )
-        } else {
-            AppCard(
-                title = "Last 10 adaptations",
-                trailing = {
-                    Icon(
-                        imageVector = HapticIcons.History,
-                        contentDescription = "Adaptation history",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                if (savedFeedback) {
+                    Text(
+                        text = "Calibration saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
+            }
+        }
+
+        // Hardware & Environment card
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val recentFirst = uiState.adaptationHistory.asReversed()
-                recentFirst.forEachIndexed { idx, entry ->
-                    if (idx > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = "Detected Capability Tier: ${uiState.detectedTier.name}",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Text(text = "Environment", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Environment.entries.forEach { env ->
+                        FilterChip(
+                            selected = env == uiState.environment,
+                            onClick = { onSelectEnvironment(env) },
+                            label = { Text(env.name) }
+                        )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = "${entry.roundType.label} -> Profile v${entry.resultingVersion}",
-                            style = MaterialTheme.typography.titleSmall
+                            text = "Force full-strength mode",
+                            style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                            text = "Accuracies: Urg ${(entry.urgencyAccuracy * 100).roundToInt()}%, " +
-                                "Dir ${(entry.directionAccuracy * 100).roundToInt()}%, " +
-                                "Dist ${(entry.distanceAccuracy * 100).roundToInt()}%, " +
-                                "Conf ${(entry.confirmAccuracy * 100).roundToInt()}%",
+                            text = "Simulates a phone without amplitude control (amplitude 255).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (entry.reasons.isEmpty()) {
-                            Text(
-                                text = "No changes needed",
-                                style = MaterialTheme.typography.bodySmall
+                    }
+                    Switch(
+                        checked = uiState.forceFullStrength,
+                        onCheckedChange = onSetForceFullStrength
+                    )
+                }
+            }
+        }
+
+        // Active participant profile + Reset
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Participant Profile: ${uiState.activeParticipant} (v${uiState.profileVersion})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                if (uiState.knownParticipants.size > 1) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        uiState.knownParticipants.forEach { label ->
+                            FilterChip(
+                                selected = label == uiState.activeParticipant,
+                                onClick = { onSelectParticipant(label) },
+                                label = { Text(label) }
                             )
-                        } else {
-                            entry.reasons.forEach { reason ->
+                        }
+                    }
+                }
+
+                Text("speedScale: ${"%.2f".format(uiState.profile.speedScale)}x")
+                Text("fieldGapOffset: +${uiState.profile.fieldGapOffset} ms")
+                Text("tickDuration: ${uiState.profile.tickDuration} ms")
+                Text("repeatMessage: ${uiState.profile.repeatMessage}")
+                Text(
+                    text = "amplitudeScale (shared device): ${"%.2f".format(uiState.profile.amplitudeScale)}x",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedButton(
+                    onClick = onResetParticipantProfile,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    Text("Reset this participant's profile")
+                }
+            }
+        }
+
+        // Last 10 adaptations for active participant
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Adaptation History (Last 10)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (uiState.adaptationHistory.isEmpty()) {
+                    Text(
+                        text = "No completed quiz rounds for ${uiState.activeParticipant} yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    val recentFirst = uiState.adaptationHistory.asReversed()
+                    recentFirst.forEachIndexed { idx, entry ->
+                        if (idx > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${entry.roundType.label} -> Profile v${entry.resultingVersion}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Accuracies: Urg ${(entry.urgencyAccuracy * 100).roundToInt()}%, " +
+                                    "Dir ${(entry.directionAccuracy * 100).roundToInt()}%, " +
+                                    "Dist ${(entry.distanceAccuracy * 100).roundToInt()}%, " +
+                                    "Conf ${(entry.confirmAccuracy * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (entry.reasons.isEmpty()) {
                                 Text(
-                                    text = "• $reason",
+                                    text = "No changes needed",
                                     style = MaterialTheme.typography.bodySmall
                                 )
+                            } else {
+                                entry.reasons.forEach { reason ->
+                                    Text(
+                                        text = "• $reason",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
                         }
                     }
@@ -375,48 +308,7 @@ fun SettingsScreen(
             }
         }
 
-        // 6. About
-        SectionTitle(title = "About")
         AboutCard()
-    }
-}
-
-private fun tierExplanation(tier: CapabilityTier): String = when (tier) {
-    CapabilityTier.NONE ->
-        "No vibrator was detected. HapticLang runs in visual-only mode using the pattern timeline."
-    CapabilityTier.ON_OFF ->
-        "On/off motor only. HapticLang encodes all meaning through timing, rhythm, and field gaps."
-    CapabilityTier.AMPLITUDE ->
-        "Amplitude control supported. Vibration intensity can be tuned without altering message meaning."
-    CapabilityTier.PRIMITIVES ->
-        "Hardware supports amplitude control and tactile primitives for crisp pulses."
-}
-
-private fun environmentExplanation(env: Environment): String = when (env) {
-    Environment.QUIET ->
-        "Quiet: balanced default speed and gentle pulse strength for desk or hand use."
-    Environment.WALKING ->
-        "Walking: slightly boosts strength and spacing so patterns cut through movement."
-    Environment.POCKET ->
-        "Pocket: maximizes clarity with stronger pulses and wider gaps through fabric."
-}
-
-@Composable
-private fun ProfileParamRow(name: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 
@@ -430,21 +322,28 @@ private fun AboutCard() {
         }.getOrNull().orEmpty().ifEmpty { "1.0" }
     }
 
-    AppCard(tonal = true) {
-        Text(
-            text = "HapticLang v$versionName",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "HapticLang is a machine-readable tactile communication layer for Android that encodes urgency, direction, distance, and confirmation into 72 distinct vibration patterns over a 2-byte wire format, locally calibrated to your phone hardware, environment, and personal learning profile.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = "GitHub repository: Anjalijais7/hapticLang",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "About",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = "HapticLang v$versionName",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                text = "HapticLang is a machine-readable tactile communication layer for Android that encodes urgency, direction, distance, and confirmation into 72 distinct vibration patterns over a 2-byte wire format, locally calibrated to your phone hardware, environment, and personal learning profile.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "GitHub repository: Anjalijais7/hapticLang",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }

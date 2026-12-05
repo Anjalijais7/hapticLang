@@ -1,6 +1,5 @@
 package com.anjali.hapticlang.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,19 +27,10 @@ import com.anjali.hapticlang.domain.model.HapticField
 import com.anjali.hapticlang.domain.model.HapticPattern
 import com.anjali.hapticlang.domain.model.SegmentType
 import com.anjali.hapticlang.ui.PlaybackState
-import com.anjali.hapticlang.ui.theme.DarkFieldColors
-import com.anjali.hapticlang.ui.theme.HapticFieldColors
-import com.anjali.hapticlang.ui.theme.HapticTheme
-
-private val HeroDarkPanelBg = Color(0xFF131C26)
-private val HeroDarkTrack = Color(0xFF263340)
-private val HeroDarkBorder = Color(0xFF334454)
-private val HeroDarkTitle = Color(0xFFEAF0F5)
-private val HeroDarkMuted = Color(0xFFB4C2CE)
 
 /**
  * Draws the HapticPattern timeline purely from segment durations and field labels,
- * using consistent per-field theme colors and animating identically on CapabilityTier.NONE.
+ * so it animates identically even on CapabilityTier.NONE (visual-only) devices.
  */
 @Composable
 fun PatternVisualizer(
@@ -49,18 +38,17 @@ fun PatternVisualizer(
     playbackState: PlaybackState,
     modifier: Modifier = Modifier,
     highlightedField: HapticField? = null,
-    compact: Boolean = false,
-    heroDark: Boolean = false
+    compact: Boolean = false
 ) {
     val textMeasurer = rememberTextMeasurer()
-    val fieldColors = if (heroDark) DarkFieldColors else HapticTheme.fieldColors
 
-    val containerColor = if (heroDark) HeroDarkPanelBg else MaterialTheme.colorScheme.surfaceContainerLow
-    val borderColor = if (heroDark) HeroDarkBorder else MaterialTheme.colorScheme.outlineVariant
-    val trackColor = if (heroDark) HeroDarkTrack else MaterialTheme.colorScheme.surfaceVariant
-    val playheadColor = if (heroDark) Color.White else MaterialTheme.colorScheme.onSurface
-    val titleColor = if (heroDark) HeroDarkTitle else MaterialTheme.colorScheme.onSurface
-    val labelColor = if (heroDark) HeroDarkMuted else MaterialTheme.colorScheme.onSurfaceVariant
+    val urgencyColor = MaterialTheme.colorScheme.primary
+    val directionColor = MaterialTheme.colorScheme.secondary
+    val distanceColor = MaterialTheme.colorScheme.tertiary
+    val confirmColor = MaterialTheme.colorScheme.error
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val playheadColor = MaterialTheme.colorScheme.onSurface
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val totalMs = pattern.segments.sumOf { it.durationMs }.coerceAtLeast(1L)
     val progressMs = when (playbackState) {
@@ -68,15 +56,10 @@ fun PatternVisualizer(
         is PlaybackState.Playing -> playbackState.progressMs.coerceIn(0L, totalMs)
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = if (heroDark) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, borderColor)
-    ) {
+    Card(modifier = modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(if (compact) 10.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
+            modifier = Modifier.padding(if (compact) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
             if (!compact) {
                 Row(
@@ -85,8 +68,7 @@ fun PatternVisualizer(
                 ) {
                     Text(
                         text = "Pattern Timeline",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = titleColor
+                        style = MaterialTheme.typography.labelLarge
                     )
                     val statusText = if (progressMs != null) {
                         "$progressMs / $totalMs ms"
@@ -104,12 +86,12 @@ fun PatternVisualizer(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (compact) 70.dp else 96.dp)
+                    .height(if (compact) 68.dp else 88.dp)
             ) {
                 val barTop = if (compact) 4.dp.toPx() else 8.dp.toPx()
-                val barHeight = if (compact) 28.dp.toPx() else 42.dp.toPx()
-                val labelY = barTop + barHeight + if (compact) 11.dp.toPx() else 16.dp.toPx()
-                val cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                val barHeight = if (compact) 28.dp.toPx() else 40.dp.toPx()
+                val labelY = barTop + barHeight + if (compact) 10.dp.toPx() else 14.dp.toPx()
+                val cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
                 drawRoundRect(
                     color = trackColor,
@@ -130,10 +112,10 @@ fun PatternVisualizer(
                         inFirstPlay = false
                         val dividerX = (startMs + segment.durationMs / 2f) / totalMs * size.width
                         drawLine(
-                            color = labelColor.copy(alpha = 0.45f),
+                            color = labelColor.copy(alpha = 0.35f),
                             start = Offset(dividerX, barTop),
                             end = Offset(dividerX, barTop + barHeight),
-                            strokeWidth = 1.5.dp.toPx()
+                            strokeWidth = 1.dp.toPx()
                         )
                     } else if (segment.type == SegmentType.PULSE) {
                         val field = segment.field
@@ -147,14 +129,20 @@ fun PatternVisualizer(
                         }
 
                         val x = (startMs.toFloat() / totalMs) * size.width
-                        val w = ((segment.durationMs.toFloat() / totalMs) * size.width).coerceAtLeast(3f)
-                        val baseColor = barColor(field, fieldColors)
+                        val w = ((segment.durationMs.toFloat() / totalMs) * size.width).coerceAtLeast(2f)
+                        val baseColor = fieldColor(
+                            field = field,
+                            urgencyColor = urgencyColor,
+                            directionColor = directionColor,
+                            distanceColor = distanceColor,
+                            confirmColor = confirmColor
+                        )
                         val isDimmedByFocus = highlightedField != null && field != highlightedField
                         val alpha = when {
                             isDimmedByFocus -> 0.25f
-                            progressMs == null -> 0.94f
+                            progressMs == null -> 0.9f
                             progressMs >= startMs -> 1f
-                            else -> 0.42f
+                            else -> 0.4f
                         }
 
                         drawRoundRect(
@@ -166,7 +154,7 @@ fun PatternVisualizer(
 
                         if (highlightedField != null && field == highlightedField) {
                             drawRoundRect(
-                                color = playheadColor.copy(alpha = 0.7f),
+                                color = playheadColor.copy(alpha = 0.6f),
                                 topLeft = Offset(x, barTop),
                                 size = Size(w, barHeight),
                                 cornerRadius = cornerRadius,
@@ -178,7 +166,7 @@ fun PatternVisualizer(
                     cursorMs = endMs
                 }
 
-                // Draw field labels underneath (always paired with text labels)
+                // Draw field labels underneath (Urgency, Direction, Distance, Confirm)
                 val fields = firstPlayFieldSpans.keys.toList()
                 val slotWidth = if (fields.isNotEmpty()) size.width / fields.size else size.width
 
@@ -187,23 +175,29 @@ fun PatternVisualizer(
                     val fieldCenterX = ((span.first + span.second) / 2f / totalMs) * size.width
                     val slotCenterX = (index + 0.5f) * slotWidth
                     val isHighlighted = highlightedField == field
-                    val dotColor = fieldColors.forField(field).accent
+                    val dotColor = fieldColor(
+                        field = field,
+                        urgencyColor = urgencyColor,
+                        directionColor = directionColor,
+                        distanceColor = distanceColor,
+                        confirmColor = confirmColor
+                    )
                     val textColor = when {
-                        highlightedField == null -> dotColor
+                        highlightedField == null -> labelColor
                         isHighlighted -> dotColor
-                        else -> labelColor.copy(alpha = 0.5f)
+                        else -> labelColor.copy(alpha = 0.45f)
                     }
                     val labelStyle = TextStyle(
                         color = textColor,
                         fontSize = if (compact) 10.sp else 11.sp,
-                        fontWeight = if (highlightedField == null || isHighlighted) FontWeight.SemiBold else FontWeight.Normal
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal
                     )
-                    val measured = textMeasurer.measure(field.displayName(), style = labelStyle)
+                    val measured = textMeasurer.measure(fieldLabel(field), style = labelStyle)
                     val textX = (slotCenterX - measured.size.width / 2f)
                         .coerceIn(0f, (size.width - measured.size.width).coerceAtLeast(0f))
 
                     drawLine(
-                        color = dotColor.copy(alpha = if (highlightedField == null || isHighlighted) 0.75f else 0.25f),
+                        color = dotColor.copy(alpha = if (highlightedField == null || isHighlighted) 0.65f else 0.2f),
                         start = Offset(fieldCenterX, barTop + barHeight + 2.dp.toPx()),
                         end = Offset(slotCenterX, labelY - 2.dp.toPx()),
                         strokeWidth = if (isHighlighted) 1.5.dp.toPx() else 1.dp.toPx()
@@ -221,12 +215,12 @@ fun PatternVisualizer(
                         color = playheadColor,
                         start = Offset(playheadX, 0f),
                         end = Offset(playheadX, barTop + barHeight + 6.dp.toPx()),
-                        strokeWidth = 2.5.dp.toPx()
+                        strokeWidth = 2.dp.toPx()
                     )
                     drawCircle(
                         color = playheadColor,
-                        radius = 4.5.dp.toPx(),
-                        center = Offset(playheadX, 4.5.dp.toPx())
+                        radius = 4.dp.toPx(),
+                        center = Offset(playheadX, 4.dp.toPx())
                     )
                 }
             }
@@ -234,5 +228,23 @@ fun PatternVisualizer(
     }
 }
 
-private fun barColor(field: HapticField?, fieldColors: HapticFieldColors): Color =
-    field?.let { fieldColors.forField(it).accent } ?: Color.Gray
+private fun fieldColor(
+    field: HapticField?,
+    urgencyColor: Color,
+    directionColor: Color,
+    distanceColor: Color,
+    confirmColor: Color
+): Color = when (field) {
+    HapticField.URGENCY -> urgencyColor
+    HapticField.DIRECTION -> directionColor
+    HapticField.DISTANCE -> distanceColor
+    HapticField.CONFIRM -> confirmColor
+    null -> Color.Gray
+}
+
+private fun fieldLabel(field: HapticField): String = when (field) {
+    HapticField.URGENCY -> "Urgency"
+    HapticField.DIRECTION -> "Direction"
+    HapticField.DISTANCE -> "Distance"
+    HapticField.CONFIRM -> "Confirm"
+}
