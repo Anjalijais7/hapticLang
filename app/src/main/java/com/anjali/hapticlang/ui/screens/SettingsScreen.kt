@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +35,8 @@ import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Environment
 import com.anjali.hapticlang.domain.profile.ProfileValidator
 import com.anjali.hapticlang.ui.HapticUiState
+import com.anjali.hapticlang.ui.components.PillChip
+import com.anjali.hapticlang.ui.components.hapticSwitchColors
 import kotlin.math.roundToInt
 
 /**
@@ -174,13 +175,13 @@ fun SettingsScreen(
                 Text(text = "Environment", style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Environment.entries.forEach { env ->
-                        FilterChip(
+                        PillChip(
+                            text = env.name,
                             selected = env == uiState.environment,
-                            onClick = { onSelectEnvironment(env) },
-                            label = { Text(env.name) }
+                            onClick = { onSelectEnvironment(env) }
                         )
                     }
                 }
@@ -203,7 +204,8 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = uiState.forceFullStrength,
-                        onCheckedChange = onSetForceFullStrength
+                        onCheckedChange = onSetForceFullStrength,
+                        colors = hapticSwitchColors()
                     )
                 }
             }
@@ -223,13 +225,13 @@ fun SettingsScreen(
                 if (uiState.knownParticipants.size > 1) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         uiState.knownParticipants.forEach { label ->
-                            FilterChip(
+                            PillChip(
+                                text = label,
                                 selected = label == uiState.activeParticipant,
-                                onClick = { onSelectParticipant(label) },
-                                label = { Text(label) }
+                                onClick = { onSelectParticipant(label) }
                             )
                         }
                     }

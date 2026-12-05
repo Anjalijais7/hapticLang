@@ -1,8 +1,6 @@
 package com.anjali.hapticlang.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,8 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,10 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anjali.hapticlang.domain.encode.HapticEncoder
@@ -43,10 +37,6 @@ import com.anjali.hapticlang.ui.components.PatternVisualizer
 import com.anjali.hapticlang.ui.components.PillChip
 import com.anjali.hapticlang.ui.components.PrimaryLimeButton
 import com.anjali.hapticlang.ui.components.SecondaryDarkButton
-import com.anjali.hapticlang.ui.theme.HapticBorder
-import com.anjali.hapticlang.ui.theme.HapticLime
-import com.anjali.hapticlang.ui.theme.HapticNearBlack
-import com.anjali.hapticlang.ui.theme.HapticPillDark
 import com.anjali.hapticlang.ui.theme.HapticSecondaryText
 import com.anjali.hapticlang.ui.theme.HapticWhite
 import kotlinx.coroutines.launch
@@ -79,9 +69,10 @@ fun TrainScreen(
         ) {
             sections.forEachIndexed { index, section ->
                 val isSelected = pagerState.currentPage == index
-                TrainFieldTab(
-                    label = tabLabel(section.field),
+                PillChip(
+                    text = tabLabel(section.field),
                     selected = isSelected,
+                    compact = true,
                     onClick = {
                         coroutineScope.launch {
                             pagerState.animateScrollToPage(index)
@@ -105,38 +96,6 @@ fun TrainScreen(
                 playbackState = playbackState,
                 onPlayItem = onPlayItem,
                 onStop = onStop
-            )
-        }
-    }
-}
-
-@Composable
-private fun TrainFieldTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = CircleShape,
-        color = if (selected) HapticLime else HapticPillDark,
-        contentColor = if (selected) HapticNearBlack else HapticWhite,
-        border = if (selected) null else BorderStroke(1.dp, HapticBorder)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) HapticNearBlack else HapticWhite,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

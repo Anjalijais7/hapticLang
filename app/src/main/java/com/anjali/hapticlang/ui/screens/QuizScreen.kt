@@ -1,7 +1,6 @@
 package com.anjali.hapticlang.ui.screens
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,8 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,8 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Confirm
 import com.anjali.hapticlang.domain.model.Direction
@@ -47,9 +44,12 @@ import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import com.anjali.hapticlang.ui.HapticUiState
 import com.anjali.hapticlang.ui.PlaybackState
 import com.anjali.hapticlang.ui.QuizPhase
-
-private val CorrectGreen = Color(0xFF2E7D32)
-private val WrongRed = Color(0xFFC62828)
+import com.anjali.hapticlang.ui.components.PillChip
+import com.anjali.hapticlang.ui.components.QuizAnswerPill
+import com.anjali.hapticlang.ui.components.QuizAnswerVisualState
+import com.anjali.hapticlang.ui.components.hapticSwitchColors
+import com.anjali.hapticlang.ui.theme.HapticSecondaryText
+import com.anjali.hapticlang.ui.theme.HapticWhite
 
 /**
  * Quiz tab: Setup (trial count, round type, feedback toggle, context tags) ->
@@ -170,14 +170,16 @@ private fun QuizSetupContent(
                     Switch(
                         checked = effectiveFeedback,
                         onCheckedChange = { showFeedback = it },
-                        enabled = !isPre
+                        enabled = !isPre,
+                        colors = hapticSwitchColors()
                     )
                 }
                 if (isPre) {
                     Text(
                         text = "No feedback in the pre-training round, so the baseline stays fair",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = HapticSecondaryText
                     )
                 }
             }
@@ -511,17 +513,21 @@ private fun <T> ChipGroup(
     labelFor: (T) -> String,
     onSelect: (T) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = HapticWhite
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             options.forEach { option ->
-                FilterChip(
+                PillChip(
+                    text = labelFor(option),
                     selected = option == selected,
-                    onClick = { onSelect(option) },
-                    label = { Text(labelFor(option)) }
+                    onClick = { onSelect(option) }
                 )
             }
         }
@@ -539,51 +545,31 @@ private fun <T> AnswerChipGroup(
     labelFor: (T) -> String,
     onSelect: (T) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = HapticWhite
+        )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
                 val isExpected = expected != null && option == expected
-                val isSelectedCorrect = expected != null && isSelected && isExpected
-                val isSelectedWrong = expected != null && isSelected && !isExpected
-                val isMissedCorrect = expected != null && !isSelected && isExpected
-
-                val chipText = when {
-                    isSelectedCorrect -> "✓ ${labelFor(option)}"
-                    isSelectedWrong -> "✕ ${labelFor(option)}"
-                    isMissedCorrect -> "✓ ${labelFor(option)}"
-                    else -> labelFor(option)
+                val visualState = when {
+                    expected != null && isSelected && isExpected -> QuizAnswerVisualState.CORRECT
+                    expected != null && isSelected && !isExpected -> QuizAnswerVisualState.WRONG
+                    expected != null && !isSelected && isExpected -> QuizAnswerVisualState.MISSED_CORRECT
+                    isSelected -> QuizAnswerVisualState.SELECTED
+                    else -> QuizAnswerVisualState.UNSELECTED
                 }
 
-                val colors = when {
-                    isSelectedCorrect -> FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = CorrectGreen,
-                        selectedLabelColor = Color.White
-                    )
-                    isSelectedWrong -> FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = WrongRed,
-                        selectedLabelColor = Color.White
-                    )
-                    else -> FilterChipDefaults.filterChipColors()
-                }
-
-                val border: BorderStroke? = when {
-                    isSelectedCorrect -> BorderStroke(2.dp, CorrectGreen)
-                    isSelectedWrong -> BorderStroke(2.dp, WrongRed)
-                    isMissedCorrect -> BorderStroke(2.dp, CorrectGreen)
-                    else -> FilterChipDefaults.filterChipBorder(enabled = true, selected = isSelected)
-                }
-
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { if (!locked) onSelect(option) },
-                    colors = colors,
-                    border = border,
-                    label = { Text(chipText) }
+                QuizAnswerPill(
+                    text = labelFor(option),
+                    visualState = visualState,
+                    onClick = { if (!locked) onSelect(option) }
                 )
             }
         }

@@ -1,5 +1,7 @@
 package com.anjali.hapticlang.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,8 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +54,10 @@ import androidx.compose.ui.unit.sp
 import com.anjali.hapticlang.ui.theme.HapticBorder
 import com.anjali.hapticlang.ui.theme.HapticCardGradientBottom
 import com.anjali.hapticlang.ui.theme.HapticCardGradientTop
+import com.anjali.hapticlang.ui.theme.HapticChipUnselectedBg
+import com.anjali.hapticlang.ui.theme.HapticChipUnselectedBorder
+import com.anjali.hapticlang.ui.theme.HapticChipUnselectedText
+import com.anjali.hapticlang.ui.theme.HapticError
 import com.anjali.hapticlang.ui.theme.HapticInactiveTrack
 import com.anjali.hapticlang.ui.theme.HapticLime
 import com.anjali.hapticlang.ui.theme.HapticLimeBright
@@ -57,6 +66,8 @@ import com.anjali.hapticlang.ui.theme.HapticNearBlack
 import com.anjali.hapticlang.ui.theme.HapticNestedSurface
 import com.anjali.hapticlang.ui.theme.HapticPillDark
 import com.anjali.hapticlang.ui.theme.HapticSecondaryText
+import com.anjali.hapticlang.ui.theme.HapticSwitchUncheckedThumb
+import com.anjali.hapticlang.ui.theme.HapticSwitchUncheckedTrack
 import com.anjali.hapticlang.ui.theme.HapticWhite
 import kotlin.math.PI
 import kotlin.math.cos
@@ -227,10 +238,35 @@ fun SecondaryDarkButton(
     }
 }
 
+enum class QuizAnswerVisualState {
+    UNSELECTED,
+    SELECTED,
+    CORRECT,
+    WRONG,
+    MISSED_CORRECT
+}
+
+@Composable
+fun hapticSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = HapticNearBlack,
+    checkedTrackColor = HapticLime,
+    checkedBorderColor = HapticLime,
+    uncheckedThumbColor = HapticSwitchUncheckedThumb,
+    uncheckedTrackColor = HapticSwitchUncheckedTrack,
+    uncheckedBorderColor = HapticChipUnselectedBorder,
+    disabledCheckedThumbColor = HapticNearBlack.copy(alpha = 0.45f),
+    disabledCheckedTrackColor = HapticLime.copy(alpha = 0.35f),
+    disabledCheckedBorderColor = Color.Transparent,
+    disabledUncheckedThumbColor = HapticSwitchUncheckedThumb.copy(alpha = 0.38f),
+    disabledUncheckedTrackColor = HapticSwitchUncheckedTrack.copy(alpha = 0.38f),
+    disabledUncheckedBorderColor = Color.White.copy(alpha = 0.06f)
+)
+
 /**
- * Fully rounded dark or lime pill chip.
- * When [onClick] is provided, enforces a >= 48 dp touch target and renders selectable lime/dark states.
- * When [onClick] is null, renders a compact status badge pill (with optional lime indicator dot).
+ * Shared fully rounded pill chip used across all tabs, filters, and field tabs.
+ * Selected: lime #CBF43A fill, near-black bold text, 180 ms color transition.
+ * Unselected: #1E1E1E fill, 1 dp white border at 12% alpha, 80% white text.
+ * Interactive chips enforce a >= 48 dp touch target.
  */
 @Composable
 fun PillChip(
@@ -239,22 +275,38 @@ fun PillChip(
     selected: Boolean = false,
     showDot: Boolean = false,
     dotColor: Color = HapticLime,
+    compact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     if (onClick != null) {
-        val bg = if (selected) HapticLime else HapticPillDark
-        val fg = if (selected) HapticNearBlack else HapticWhite
-        val border = if (selected) null else BorderStroke(1.dp, HapticBorder)
+        val bg by animateColorAsState(
+            targetValue = if (selected) HapticLime else HapticChipUnselectedBg,
+            animationSpec = tween(durationMillis = 180),
+            label = "pillBg"
+        )
+        val fg by animateColorAsState(
+            targetValue = if (selected) HapticNearBlack else HapticChipUnselectedText,
+            animationSpec = tween(durationMillis = 180),
+            label = "pillFg"
+        )
+        val borderColor by animateColorAsState(
+            targetValue = if (selected) HapticLime else HapticChipUnselectedBorder,
+            animationSpec = tween(durationMillis = 180),
+            label = "pillBorder"
+        )
         Surface(
             onClick = onClick,
             modifier = modifier.heightIn(min = 48.dp),
             shape = CircleShape,
             color = bg,
             contentColor = fg,
-            border = border
+            border = BorderStroke(1.dp, borderColor)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 6.dp else 16.dp,
+                    vertical = 12.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -266,10 +318,11 @@ fun PillChip(
                 }
                 Text(
                     text = text,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = if (compact) 12.sp else 13.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = fg,
                     maxLines = 1,
+                    softWrap = !compact,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -279,7 +332,7 @@ fun PillChip(
             modifier = modifier
                 .clip(CircleShape)
                 .background(HapticPillDark, CircleShape)
-                .border(1.dp, HapticBorder, CircleShape)
+                .border(1.dp, HapticChipUnselectedBorder, CircleShape)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -302,11 +355,140 @@ fun PillChip(
 }
 
 @Composable
+fun QuizAnswerPill(
+    text: String,
+    visualState: QuizAnswerVisualState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val targetBg = when (visualState) {
+        QuizAnswerVisualState.UNSELECTED -> HapticChipUnselectedBg
+        QuizAnswerVisualState.SELECTED -> HapticLime
+        QuizAnswerVisualState.CORRECT -> HapticLime
+        QuizAnswerVisualState.WRONG -> HapticError
+        QuizAnswerVisualState.MISSED_CORRECT -> HapticChipUnselectedBg
+    }
+    val targetFg = when (visualState) {
+        QuizAnswerVisualState.UNSELECTED -> HapticChipUnselectedText
+        QuizAnswerVisualState.SELECTED -> HapticNearBlack
+        QuizAnswerVisualState.CORRECT -> HapticNearBlack
+        QuizAnswerVisualState.WRONG -> HapticWhite
+        QuizAnswerVisualState.MISSED_CORRECT -> HapticLime
+    }
+    val targetBorder = when (visualState) {
+        QuizAnswerVisualState.UNSELECTED -> HapticChipUnselectedBorder
+        QuizAnswerVisualState.SELECTED -> HapticLime
+        QuizAnswerVisualState.CORRECT -> HapticLime
+        QuizAnswerVisualState.WRONG -> HapticError
+        QuizAnswerVisualState.MISSED_CORRECT -> HapticLime
+    }
+
+    val bg by animateColorAsState(targetBg, tween(180), label = "answerBg")
+    val fg by animateColorAsState(targetFg, tween(180), label = "answerFg")
+    val borderColor by animateColorAsState(targetBorder, tween(180), label = "answerBorder")
+    val borderWidth = if (visualState == QuizAnswerVisualState.MISSED_CORRECT) 2.dp else 1.dp
+    val isEmphasized = visualState != QuizAnswerVisualState.UNSELECTED
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        border = BorderStroke(borderWidth, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (visualState == QuizAnswerVisualState.CORRECT ||
+                visualState == QuizAnswerVisualState.MISSED_CORRECT
+            ) {
+                CheckMarkIcon(color = fg)
+            } else if (visualState == QuizAnswerVisualState.WRONG) {
+                CrossMarkIcon(color = fg)
+            }
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                fontWeight = if (isEmphasized) FontWeight.Bold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckMarkIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(14.dp)) {
+        val path = Path().apply {
+            moveTo(size.width * 0.16f, size.height * 0.52f)
+            lineTo(size.width * 0.40f, size.height * 0.76f)
+            lineTo(size.width * 0.84f, size.height * 0.26f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun CrossMarkIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(14.dp)) {
+        val stroke = 2.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.22f, size.height * 0.22f),
+            end = Offset(size.width * 0.78f, size.height * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.78f, size.height * 0.22f),
+            end = Offset(size.width * 0.22f, size.height * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
 fun DropdownPill(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false
 ) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) HapticLime else HapticChipUnselectedBg,
+        animationSpec = tween(durationMillis = 180),
+        label = "dropdownBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) HapticNearBlack else HapticChipUnselectedText,
+        animationSpec = tween(durationMillis = 180),
+        label = "dropdownFg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) HapticLime else HapticChipUnselectedBorder,
+        animationSpec = tween(durationMillis = 180),
+        label = "dropdownBorder"
+    )
+
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -317,21 +499,21 @@ fun DropdownPill(
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(HapticPillDark, CircleShape)
-                .border(1.dp, HapticBorder, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .background(bg, CircleShape)
+                .border(1.dp, borderColor, CircleShape)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = text,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = HapticWhite,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            ChevronDownIcon(color = HapticSecondaryText)
+            ChevronDownIcon(color = if (selected) HapticNearBlack else HapticSecondaryText)
         }
     }
 }
@@ -589,7 +771,8 @@ fun AreaLineChart(
     points: List<Float>,
     modifier: Modifier = Modifier,
     height: Dp = 128.dp,
-    caption: String? = null
+    caption: String? = null,
+    progress: Float = 1f
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -603,15 +786,22 @@ fun AreaLineChart(
             if (points.size < 2) return@Canvas
             val minVal = points.minOrNull() ?: 0f
             val maxVal = points.maxOrNull() ?: 1f
-            val range = (maxVal - minVal).takeIf { it > 0.0001f } ?: 1f
+            val isFlat = (maxVal - minVal) <= 0.0001f
+            val range = if (isFlat) 1f else (maxVal - minVal)
 
             val topPad = 12.dp.toPx()
             val bottomPad = 8.dp.toPx()
             val usableH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
             val stepX = size.width / (points.size - 1)
+            val anim = progress.coerceIn(0f, 1f)
 
             val coords = points.mapIndexed { idx, v ->
-                val norm = ((v - minVal) / range).coerceIn(0f, 1f)
+                val baseNorm = if (isFlat) {
+                    v.coerceIn(0.15f, 0.85f)
+                } else {
+                    ((v - minVal) / range).coerceIn(0f, 1f)
+                }
+                val norm = baseNorm * anim
                 Offset(
                     x = idx * stepX,
                     y = topPad + usableH * (1f - norm)

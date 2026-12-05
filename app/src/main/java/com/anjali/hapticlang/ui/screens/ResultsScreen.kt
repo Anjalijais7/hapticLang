@@ -1,44 +1,72 @@
 package com.anjali.hapticlang.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anjali.hapticlang.domain.model.Confirm
@@ -51,12 +79,47 @@ import com.anjali.hapticlang.domain.quiz.ParticipantRow
 import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.ResultsAnalyzer
 import com.anjali.hapticlang.domain.quiz.StudyResults
+import com.anjali.hapticlang.ui.components.AppCard
+import com.anjali.hapticlang.ui.components.AreaLineChart
+import com.anjali.hapticlang.ui.components.DropdownPill
+import com.anjali.hapticlang.ui.components.ListRow
+import com.anjali.hapticlang.ui.components.NestedCard
+import com.anjali.hapticlang.ui.components.PillChip
+import com.anjali.hapticlang.ui.components.RingGauge
+import com.anjali.hapticlang.ui.components.ThreeDotsIcon
+import com.anjali.hapticlang.ui.theme.HapticBorder
+import com.anjali.hapticlang.ui.theme.HapticCardBase
+import com.anjali.hapticlang.ui.theme.HapticCardGradientTop
+import com.anjali.hapticlang.ui.theme.HapticError
+import com.anjali.hapticlang.ui.theme.HapticInactiveTrack
+import com.anjali.hapticlang.ui.theme.HapticLime
+import com.anjali.hapticlang.ui.theme.HapticLimeBright
+import com.anjali.hapticlang.ui.theme.HapticLimeDeep
+import com.anjali.hapticlang.ui.theme.HapticNearBlack
+import com.anjali.hapticlang.ui.theme.HapticNestedSurface
+import com.anjali.hapticlang.ui.theme.HapticPillDark
+import com.anjali.hapticlang.ui.theme.HapticSecondaryText
+import com.anjali.hapticlang.ui.theme.HapticWhite
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-private val TargetMetColor = Color(0xFF2E7D32)
+private data class FieldBarEntry(
+    val name: String,
+    val pre: FieldScore,
+    val post: FieldScore
+)
+
+private data class RankedConfusionPair(
+    val fieldIndex: Int,
+    val fieldName: String,
+    val expectedLabel: String,
+    val actualLabel: String,
+    val count: Int
+)
 
 /**
- * Pilot study Results tab: PRE vs POST summary, Canvas bar chart with chance floors,
- * confusion matrices, per-participant table, and data clearing. PRACTICE rounds are excluded.
+ * Pilot study Results tab: filters, hero overall-recognition card, interactive pill-bar chart,
+ * 2x2 RingGauges, PRE/POST participant trend chart, confusion heat-map pager, ranked lists, and clear action.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,9 +146,25 @@ fun ResultsScreen(
         ResultsAnalyzer.analyze(records, selectedParticipant, selectedDeviceModel)
     }
 
+    val openProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        openProgress.snapTo(0f)
+        openProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
+        )
+    }
+    val animProgress = openProgress.value
+
+    val confusionPagerState = rememberPagerState(pageCount = { 4 })
+    val scope = rememberCoroutineScope()
+
     if (showClearConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showClearConfirmDialog = false },
+            containerColor = HapticCardGradientTop,
+            titleContentColor = HapticWhite,
+            textContentColor = HapticSecondaryText,
             title = { Text("Clear all quiz data?") },
             text = { Text("This deletes every saved PRE, PRACTICE, and POST trial record on this device.") },
             confirmButton = {
@@ -93,14 +172,18 @@ fun ResultsScreen(
                     onClick = {
                         showClearConfirmDialog = false
                         onClearAllQuizData()
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = HapticError, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel")
+                TextButton(
+                    onClick = { showClearConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel", color = HapticWhite)
                 }
             }
         )
@@ -113,289 +196,935 @@ fun ResultsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(text = "Results", style = MaterialTheme.typography.headlineSmall)
-
-        // Participant filter
-        if (results.participantOptions.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Participant", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedParticipant == null,
-                        onClick = { selectedParticipant = null },
-                        label = { Text("All participants") }
-                    )
-                    results.participantOptions.forEach { p ->
-                        FilterChip(
-                            selected = selectedParticipant == p,
-                            onClick = { selectedParticipant = p },
-                            label = { Text(p) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Device model filter (only shown when >1 model exists)
-        if (results.deviceModelOptions.size > 1) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Device model", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedDeviceModel == null,
-                        onClick = { selectedDeviceModel = null },
-                        label = { Text("All models") }
-                    )
-                    results.deviceModelOptions.forEach { model ->
-                        FilterChip(
-                            selected = selectedDeviceModel == model,
-                            onClick = { selectedDeviceModel = model },
-                            label = { Text(model) }
-                        )
-                    }
-                }
-            }
-        }
+        // 1. Filters
+        ResultsFiltersRow(
+            participantOptions = results.participantOptions,
+            selectedParticipant = selectedParticipant,
+            onSelectParticipant = { selectedParticipant = it },
+            deviceModelOptions = results.deviceModelOptions,
+            selectedDeviceModel = selectedDeviceModel,
+            onSelectDeviceModel = { selectedDeviceModel = it }
+        )
 
         if (results.totalTrials == 0) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            AppCard(
+                title = "No study results yet",
+                showMoreIcon = true
+            ) {
                 Text(
-                    text = "No PRE-training or POST-training quiz rounds saved yet. Complete a PRE or POST round in the Quiz tab (PRACTICE rounds are excluded from Results).",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp)
+                    text = "Complete a PRE-training or POST-training round in the Quiz tab to see overall recognition, field accuracy, and confusion heat maps.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = HapticWhite
+                )
+                Text(
+                    text = "PRACTICE rounds are excluded from Results.",
+                    fontSize = 12.sp,
+                    color = HapticSecondaryText
                 )
             }
         } else {
-            PrePostSummaryCard(results = results)
-            PrePostBarChartCard(results = results)
-            ConfusionMatricesSection(results = results)
-            PerParticipantTableCard(rows = results.participantRows)
+            // 2. Hero card
+            OverallRecognitionHeroCard(
+                results = results,
+                animProgress = animProgress
+            )
+
+            // 3. Accuracy by field card
+            AccuracyByFieldCard(
+                results = results,
+                animProgress = animProgress
+            )
+
+            // 4. Per-field accuracy 2x2 RingGauges
+            PerFieldAccuracyCard(
+                results = results,
+                animProgress = animProgress
+            )
+
+            // 5. By participant card
+            ByParticipantCard(
+                rows = results.participantRows,
+                animProgress = animProgress
+            )
+
+            // 6. What got mixed up card (heat-map pager)
+            WhatGotMixedUpCard(
+                results = results,
+                pagerState = confusionPagerState
+            )
+
+            // 7. Most confused pairs & Participants lists
+            MostConfusedPairsCard(
+                results = results,
+                onSelectFieldPage = { fieldIndex ->
+                    scope.launch { confusionPagerState.animateScrollToPage(fieldIndex) }
+                }
+            )
+
+            ParticipantsListCard(
+                rows = results.participantRows,
+                selectedParticipant = selectedParticipant,
+                onToggleParticipant = { participant ->
+                    selectedParticipant = if (selectedParticipant == participant) null else participant
+                }
+            )
         }
 
+        // 8. Footer
         if (results.anyPostFeedbackShown) {
             Text(
                 text = "Some post-training rounds showed feedback after each trial.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary
+                fontSize = 12.sp,
+                color = HapticLime
             )
         }
 
         Text(
             text = "Pilot study: ${results.totalParticipants} participants, ${results.totalTrials} trials. Results are indicative, not statistically conclusive.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = HapticSecondaryText
         )
 
         OutlinedButton(
             onClick = { showClearConfirmDialog = true },
             enabled = records.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth()
+            shape = CircleShape,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (records.isNotEmpty()) HapticError else HapticInactiveTrack
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
         ) {
-            Text("Clear all quiz data")
-        }
-    }
-}
-
-@Composable
-private fun PrePostSummaryCard(results: StudyResults) {
-    val pre = results.preSummary
-    val post = results.postSummary
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(text = "PRE vs POST Summary", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = "PRE: ${results.preParticipantCount} participants, ${pre.trialCount} trials  |  POST: ${results.postParticipantCount} participants, ${post.trialCount} trials",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Clear all quiz data",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (records.isNotEmpty()) HapticError else HapticSecondaryText
             )
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Metric", Modifier.weight(1.2f), style = MaterialTheme.typography.labelSmall)
-                Text("PRE", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("POST", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("Change", Modifier.weight(0.9f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-            }
-            HorizontalDivider()
-
-            MetricComparisonRow("Urgency", pre.urgency, post.urgency, checkTarget = true)
-            MetricComparisonRow("Direction", pre.direction, post.direction, checkTarget = true)
-            MetricComparisonRow("Distance", pre.distance, post.distance, checkTarget = true)
-            MetricComparisonRow("Confirm", pre.confirm, post.confirm, checkTarget = true)
-            MetricComparisonRow("Full msg", pre.fullMessage, post.fullMessage, checkTarget = false)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MetricComparisonRow(
-    label: String,
-    pre: FieldScore,
-    post: FieldScore,
-    checkTarget: Boolean
+private fun ResultsFiltersRow(
+    participantOptions: List<String>,
+    selectedParticipant: String?,
+    onSelectParticipant: (String?) -> Unit,
+    deviceModelOptions: List<String>,
+    selectedDeviceModel: String?,
+    onSelectDeviceModel: (String?) -> Unit
 ) {
-    val delta = ResultsAnalyzer.deltaPercentPoints(pre, post)
-    val postMet = ResultsAnalyzer.reachesTarget(post)
+    var participantExpanded by remember { mutableStateOf(false) }
+    var deviceExpanded by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1.2f)) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(
-                    "Chance ${"%.1f".format(pre.chanceFloor * 100)}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box {
+            DropdownPill(
+                text = selectedParticipant ?: "All participants",
+                selected = selectedParticipant != null,
+                onClick = { participantExpanded = true }
+            )
+            DropdownMenu(
+                expanded = participantExpanded,
+                onDismissRequest = { participantExpanded = false },
+                containerColor = HapticNestedSurface
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "All participants",
+                            fontSize = 14.sp,
+                            color = if (selectedParticipant == null) HapticLime else HapticWhite
+                        )
+                    },
+                    onClick = {
+                        onSelectParticipant(null)
+                        participantExpanded = false
+                    }
                 )
-            }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(formatPct(pre), style = MaterialTheme.typography.bodySmall)
-                Text(
-                    formatCc(pre),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(
-                    text = formatPct(post),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (checkTarget && post.total > 0 && postMet) TargetMetColor else Color.Unspecified,
-                    fontWeight = if (checkTarget && post.total > 0 && postMet) FontWeight.Bold else FontWeight.Normal
-                )
-                Text(
-                    formatCc(post),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(modifier = Modifier.weight(0.9f), horizontalAlignment = Alignment.End) {
-                val deltaText = delta?.let {
-                    val sign = if (it >= 0) "+" else ""
-                    "$sign${"%.0f".format(it)}%"
-                } ?: "—"
-                Text(deltaText, style = MaterialTheme.typography.bodySmall)
-                if (checkTarget && post.total > 0) {
-                    Text(
-                        text = if (postMet) "✓ ≥80%" else "<80%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (postMet) TargetMetColor else MaterialTheme.colorScheme.error
+                participantOptions.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option,
+                                fontSize = 14.sp,
+                                color = if (selectedParticipant == option) HapticLime else HapticWhite
+                            )
+                        },
+                        onClick = {
+                            onSelectParticipant(option)
+                            participantExpanded = false
+                        }
                     )
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        if (deviceModelOptions.size > 1) {
+            Box {
+                DropdownPill(
+                    text = selectedDeviceModel ?: "All devices",
+                    selected = selectedDeviceModel != null,
+                    onClick = { deviceExpanded = true }
+                )
+                DropdownMenu(
+                    expanded = deviceExpanded,
+                    onDismissRequest = { deviceExpanded = false },
+                    containerColor = HapticNestedSurface
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "All devices",
+                                fontSize = 14.sp,
+                                color = if (selectedDeviceModel == null) HapticLime else HapticWhite
+                            )
+                        },
+                        onClick = {
+                            onSelectDeviceModel(null)
+                            deviceExpanded = false
+                        }
+                    )
+                    deviceModelOptions.forEach { model ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = model,
+                                    fontSize = 14.sp,
+                                    color = if (selectedDeviceModel == model) HapticLime else HapticWhite
+                                )
+                            },
+                            onClick = {
+                                onSelectDeviceModel(model)
+                                deviceExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PrePostBarChartCard(results: StudyResults) {
-    val preColor = MaterialTheme.colorScheme.secondary
-    val postColor = MaterialTheme.colorScheme.primary
-    val chanceColor = MaterialTheme.colorScheme.error
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val textMeasurer = rememberTextMeasurer()
+private fun OverallRecognitionHeroCard(
+    results: StudyResults,
+    animProgress: Float
+) {
+    val pre = results.preSummary.fullMessage
+    val post = results.postSummary.fullMessage
+    val deltaPts = ResultsAnalyzer.deltaPercentPoints(pre, post)
 
-    val entries = listOf(
-        Triple("Urg", results.preSummary.urgency, results.postSummary.urgency),
-        Triple("Dir", results.preSummary.direction, results.postSummary.direction),
-        Triple("Dist", results.preSummary.distance, results.postSummary.distance),
-        Triple("Conf", results.preSummary.confirm, results.postSummary.confirm),
-        Triple("Full", results.preSummary.fullMessage, results.postSummary.fullMessage)
-    )
+    val chipText = when {
+        deltaPts != null -> {
+            val rounded = deltaPts.roundToInt()
+            val sign = if (rounded >= 0) "+" else ""
+            "$sign$rounded pts"
+        }
+        post.total > 0 -> "POST ${post.correct}/${post.total}"
+        else -> "PRE ${pre.correct}/${pre.total}"
+    }
+    val chipDotColor = if (deltaPts != null && deltaPts < 0) HapticError else HapticLime
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+    val postPoints = results.participantRows.mapNotNull { it.postFullAccuracy?.toFloat() }
+    val sparkPoints = when {
+        postPoints.size >= 2 -> postPoints
+        postPoints.size == 1 -> listOf(postPoints[0], postPoints[0])
+        else -> emptyList()
+    }
+
+    AppCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "PRE vs POST Accuracy", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("■ PRE", style = MaterialTheme.typography.labelSmall, color = preColor)
-                Text("■ POST", style = MaterialTheme.typography.labelSmall, color = postColor)
-                Text("— Chance", style = MaterialTheme.typography.labelSmall, color = chanceColor)
-                Text("— 80% target", style = MaterialTheme.typography.labelSmall, color = TargetMetColor)
+            PillChip(
+                text = chipText,
+                showDot = true,
+                dotColor = chipDotColor
+            )
+            ThreeDotsIcon()
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Overall recognition",
+                    fontSize = 13.sp,
+                    color = HapticSecondaryText
+                )
+                val displayNumber = if (post.total > 0) {
+                    "${(post.accuracy * 100 * animProgress).roundToInt()}%"
+                } else {
+                    "—"
+                }
+                Text(
+                    text = displayNumber,
+                    fontSize = 40.sp,
+                    lineHeight = 44.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HapticWhite
+                )
+                Text(
+                    text = "Chance ${"%.1f".format(post.chanceFloor * 100)}% • PRE ${formatPct(pre)}",
+                    fontSize = 12.sp,
+                    color = HapticSecondaryText
+                )
             }
 
+            Column(
+                modifier = Modifier.width(120.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (sparkPoints.isNotEmpty()) {
+                    AreaLineChart(
+                        points = sparkPoints,
+                        height = 56.dp,
+                        progress = animProgress
+                    )
+                    Text(
+                        text = "POST trend",
+                        fontSize = 12.sp,
+                        color = HapticSecondaryText
+                    )
+                } else {
+                    Text(
+                        text = "No POST data",
+                        fontSize = 12.sp,
+                        color = HapticSecondaryText
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccuracyByFieldCard(
+    results: StudyResults,
+    animProgress: Float
+) {
+    val entries = remember(results) {
+        listOf(
+            FieldBarEntry("Urgency", results.preSummary.urgency, results.postSummary.urgency),
+            FieldBarEntry("Direction", results.preSummary.direction, results.postSummary.direction),
+            FieldBarEntry("Distance", results.preSummary.distance, results.postSummary.distance),
+            FieldBarEntry("Confirm", results.preSummary.confirm, results.postSummary.confirm)
+        )
+    }
+
+    val bestPostIndex = remember(entries) {
+        entries.indices
+            .filter { entries[it].post.total > 0 }
+            .maxByOrNull { entries[it].post.accuracy }
+            ?: 0
+    }
+    var selectedIndex by remember(bestPostIndex) { mutableIntStateOf(bestPostIndex) }
+    val safeSelected = selectedIndex.coerceIn(0, entries.lastIndex)
+
+    val textMeasurer = rememberTextMeasurer()
+    val axisStyle = TextStyle(color = HapticSecondaryText, fontSize = 12.sp)
+    val fieldStyle = TextStyle(color = HapticSecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val selectedFieldStyle = TextStyle(color = HapticWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val valueStyle = TextStyle(color = HapticWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val tooltipStyle = TextStyle(color = HapticNearBlack, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+    AppCard(
+        title = "Accuracy by field",
+        showMoreIcon = true
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LegendItem(label = "PRE") {
+                Box(
+                    modifier = Modifier
+                        .size(width = 10.dp, height = 10.dp)
+                        .clip(CircleShape)
+                        .background(HapticInactiveTrack)
+                )
+            }
+            LegendItem(label = "POST") {
+                Box(
+                    modifier = Modifier
+                        .size(width = 10.dp, height = 10.dp)
+                        .clip(CircleShape)
+                        .background(HapticLime)
+                )
+            }
+            LegendItem(label = "80% target") {
+                Canvas(modifier = Modifier.size(width = 16.dp, height = 10.dp)) {
+                    drawLine(
+                        color = HapticWhite,
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+                    )
+                }
+            }
+            LegendItem(label = "Chance") {
+                Canvas(modifier = Modifier.size(10.dp)) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val r = 4.dp.toPx()
+                    val diamond = Path().apply {
+                        moveTo(cx, cy - r)
+                        lineTo(cx + r, cy)
+                        lineTo(cx, cy + r)
+                        lineTo(cx - r, cy)
+                        close()
+                    }
+                    drawPath(diamond, color = HapticWhite, style = Stroke(width = 1.5.dp.toPx()))
+                }
+            }
+        }
+
+        val chartHeight = 210.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val leftPad = 38.dp.toPx()
+                val topPad = 36.dp.toPx()
+                val bottomPad = 42.dp.toPx()
+                val chartW = (size.width - leftPad).coerceAtLeast(1f)
+                val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+                // Horizontal axis guides & 0/50/100 labels
+                listOf(0f, 0.5f, 1.0f).forEach { level ->
+                    val y = topPad + chartH * (1f - level)
+                    drawLine(
+                        color = HapticBorder,
+                        start = Offset(leftPad, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    val measured = textMeasurer.measure("${(level * 100).toInt()}%", axisStyle)
+                    drawText(measured, topLeft = Offset(0f, y - measured.size.height / 2f))
+                }
+
+                // Dashed white 80% target line
+                val targetY = topPad + chartH * (1f - 0.8f)
+                drawLine(
+                    color = HapticWhite.copy(alpha = 0.78f),
+                    start = Offset(leftPad, targetY),
+                    end = Offset(size.width, targetY),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))
+                )
+
+                val colW = chartW / entries.size
+                val barW = (colW * 0.34f).coerceIn(14.dp.toPx(), 24.dp.toPx())
+                val barRadius = CornerRadius(barW / 2f, barW / 2f)
+                val overlapShift = barW * 0.24f
+
+                entries.forEachIndexed { index, entry ->
+                    val colCenter = leftPad + (index + 0.5f) * colW
+                    val isSelected = index == safeSelected
+
+                    // Subtle tall background capsule
+                    drawRoundRect(
+                        color = HapticInactiveTrack.copy(alpha = 0.25f),
+                        topLeft = Offset(colCenter - barW * 0.7f, topPad),
+                        size = Size(barW * 1.4f, chartH),
+                        cornerRadius = CornerRadius(barW * 0.7f, barW * 0.7f)
+                    )
+
+                    // PRE pill bar behind (gray)
+                    if (entry.pre.total > 0) {
+                        val h = (chartH * entry.pre.accuracy.toFloat().coerceIn(0f, 1f) * animProgress)
+                            .coerceAtLeast(barW * 0.6f)
+                        val barTop = topPad + chartH - h
+                        drawRoundRect(
+                            color = Color(0xFF4A4A4A).copy(alpha = 0.85f),
+                            topLeft = Offset(colCenter - barW / 2f - overlapShift, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = barRadius
+                        )
+                    }
+
+                    // POST pill bar in front (lime)
+                    if (entry.post.total > 0) {
+                        val h = (chartH * entry.post.accuracy.toFloat().coerceIn(0f, 1f) * animProgress)
+                            .coerceAtLeast(barW * 0.6f)
+                        val barTop = topPad + chartH - h
+                        val alpha = if (isSelected) 1f else 0.82f
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    HapticLimeBright.copy(alpha = alpha),
+                                    HapticLime.copy(alpha = alpha),
+                                    HapticLimeDeep.copy(alpha = alpha)
+                                ),
+                                startY = barTop,
+                                endY = barTop + h
+                            ),
+                            topLeft = Offset(colCenter - barW / 2f + overlapShift, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = barRadius
+                        )
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = HapticWhite.copy(alpha = 0.55f),
+                                topLeft = Offset(colCenter - barW / 2f + overlapShift, barTop),
+                                size = Size(barW, h),
+                                cornerRadius = barRadius,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                        }
+                    }
+
+                    // Hollow diamond at chance level
+                    val chanceY = topPad + chartH * (1f - entry.pre.chanceFloor.toFloat().coerceIn(0f, 1f))
+                    val dR = 4.5.dp.toPx()
+                    val diamond = Path().apply {
+                        moveTo(colCenter, chanceY - dR)
+                        lineTo(colCenter + dR, chanceY)
+                        lineTo(colCenter, chanceY + dR)
+                        lineTo(colCenter - dR, chanceY)
+                        close()
+                    }
+                    drawPath(diamond, color = HapticCardBase)
+                    drawPath(diamond, color = HapticWhite, style = Stroke(width = 1.6.dp.toPx()))
+
+                    // Field name & value label under the bars
+                    val measuredField = textMeasurer.measure(
+                        entry.name,
+                        if (isSelected) selectedFieldStyle else fieldStyle
+                    )
+                    drawText(
+                        measuredField,
+                        topLeft = Offset(
+                            x = (colCenter - measuredField.size.width / 2f)
+                                .coerceIn(leftPad, (size.width - measuredField.size.width).coerceAtLeast(leftPad)),
+                            y = topPad + chartH + 6.dp.toPx()
+                        )
+                    )
+
+                    val postValText = if (entry.post.total > 0) formatPct(entry.post) else formatPct(entry.pre)
+                    val measuredVal = textMeasurer.measure(postValText, valueStyle)
+                    drawText(
+                        measuredVal,
+                        topLeft = Offset(
+                            x = (colCenter - measuredVal.size.width / 2f)
+                                .coerceIn(leftPad, (size.width - measuredVal.size.width).coerceAtLeast(leftPad)),
+                            y = topPad + chartH + 22.dp.toPx()
+                        )
+                    )
+                }
+
+                // Tooltip bubble above selected field
+                val selectedEntry = entries[safeSelected]
+                val selColCenter = leftPad + (safeSelected + 0.5f) * colW
+                val highestBarRatio = maxOf(
+                    if (selectedEntry.pre.total > 0) selectedEntry.pre.accuracy.toFloat() else 0f,
+                    if (selectedEntry.post.total > 0) selectedEntry.post.accuracy.toFloat() else 0f
+                ).coerceIn(0f, 1f) * animProgress
+                val barPeakY = topPad + chartH * (1f - highestBarRatio)
+                val tooltipText = "PRE ${formatPct(selectedEntry.pre)} to POST ${formatPct(selectedEntry.post)}"
+                val measuredTip = textMeasurer.measure(tooltipText, tooltipStyle)
+                val tipPadH = 10.dp.toPx()
+                val tipPadV = 4.dp.toPx()
+                val tipW = measuredTip.size.width + tipPadH * 2
+                val tipH = measuredTip.size.height + tipPadV * 2
+                val tipX = (selColCenter - tipW / 2f)
+                    .coerceIn(leftPad, (size.width - tipW).coerceAtLeast(leftPad))
+                val tipY = (barPeakY - tipH - 8.dp.toPx()).coerceAtLeast(0f)
+
+                drawRoundRect(
+                    color = HapticWhite,
+                    topLeft = Offset(tipX, tipY),
+                    size = Size(tipW, tipH),
+                    cornerRadius = CornerRadius(tipH / 2f, tipH / 2f)
+                )
+                val pointerX = selColCenter.coerceIn(tipX + 8.dp.toPx(), tipX + tipW - 8.dp.toPx())
+                val pointer = Path().apply {
+                    moveTo(pointerX - 4.dp.toPx(), tipY + tipH - 1f)
+                    lineTo(pointerX + 4.dp.toPx(), tipY + tipH - 1f)
+                    lineTo(pointerX, tipY + tipH + 5.dp.toPx())
+                    close()
+                }
+                drawPath(pointer, color = HapticWhite)
+                drawText(
+                    measuredTip,
+                    topLeft = Offset(tipX + tipPadH, tipY + tipPadV)
+                )
+            }
+
+            // Invisible 4-column tap overlay (>= 48dp hit area per column)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 38.dp)
+            ) {
+                entries.forEachIndexed { index, _ ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { selectedIndex = index }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(
+    label: String,
+    indicator: @Composable () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        indicator()
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = HapticSecondaryText
+        )
+    }
+}
+
+@Composable
+private fun PerFieldAccuracyCard(
+    results: StudyResults,
+    animProgress: Float
+) {
+    val post = results.postSummary
+    val items = listOf(
+        "Urgency" to post.urgency,
+        "Direction" to post.direction,
+        "Distance" to post.distance,
+        "Confirm" to post.confirm
+    )
+
+    AppCard(
+        title = "Per-field accuracy",
+        showMoreIcon = true
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items.take(2).forEach { (name, score) ->
+                    RingGauge(
+                        progress = if (score.total > 0) score.accuracy.toFloat() * animProgress else 0f,
+                        centerText = if (score.total > 0) {
+                            "${(score.accuracy * 100 * animProgress).roundToInt()}%"
+                        } else {
+                            "—"
+                        },
+                        label = "$name (${score.correct}/${score.total})",
+                        dotColor = if (score.total > 0 && !ResultsAnalyzer.reachesTarget(score)) {
+                            HapticSecondaryText
+                        } else {
+                            HapticLime
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items.drop(2).forEach { (name, score) ->
+                    RingGauge(
+                        progress = if (score.total > 0) score.accuracy.toFloat() * animProgress else 0f,
+                        centerText = if (score.total > 0) {
+                            "${(score.accuracy * 100 * animProgress).roundToInt()}%"
+                        } else {
+                            "—"
+                        },
+                        label = "$name (${score.correct}/${score.total})",
+                        dotColor = if (score.total > 0 && !ResultsAnalyzer.reachesTarget(score)) {
+                            HapticSecondaryText
+                        } else {
+                            HapticLime
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ByParticipantCard(
+    rows: List<ParticipantRow>,
+    animProgress: Float
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val axisStyle = TextStyle(color = HapticSecondaryText, fontSize = 12.sp)
+    val preValueStyle = TextStyle(color = HapticSecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    val postValueStyle = TextStyle(color = HapticWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
+    AppCard(
+        title = "By participant",
+        showMoreIcon = true
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            LegendItem(label = "PRE full-msg") {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(HapticSecondaryText)
+                )
+            }
+            LegendItem(label = "POST full-msg") {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(HapticLime)
+                )
+            }
+        }
+
+        if (rows.size >= 2) {
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(160.dp)
+                    .height(196.dp)
             ) {
-                val leftPad = 28.dp.toPx()
-                val bottomPad = 24.dp.toPx()
-                val topPad = 8.dp.toPx()
-                val chartW = size.width - leftPad
-                val chartH = size.height - bottomPad - topPad
-                val axisStyle = TextStyle(color = labelColor, fontSize = 10.sp)
+                val leftPad = 38.dp.toPx()
+                val rightPad = 14.dp.toPx()
+                val topPad = 20.dp.toPx()
+                val bottomPad = 28.dp.toPx()
+                val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-                // Horizontal grid lines (0%, 50%, 80%, 100%)
-                listOf(0f, 0.5f, 0.8f, 1.0f).forEach { level ->
+                listOf(0f, 0.5f, 1.0f).forEach { level ->
                     val y = topPad + chartH * (1f - level)
                     drawLine(
-                        color = if (level == 0.8f) TargetMetColor.copy(alpha = 0.55f) else gridColor,
+                        color = HapticBorder,
                         start = Offset(leftPad, y),
                         end = Offset(size.width, y),
-                        strokeWidth = if (level == 0.8f) 1.5.dp.toPx() else 1.dp.toPx()
+                        strokeWidth = 1.dp.toPx()
                     )
-                    if (level == 0f || level == 0.5f || level == 1.0f) {
+                    val measured = textMeasurer.measure("${(level * 100).toInt()}%", axisStyle)
+                    drawText(measured, topLeft = Offset(0f, y - measured.size.height / 2f))
+                }
+
+                val stepX = chartW / (rows.size - 1)
+                val preCoords = mutableListOf<Pair<Offset, Double>>()
+                val postCoords = mutableListOf<Pair<Offset, Double>>()
+
+                rows.forEachIndexed { idx, row ->
+                    val x = leftPad + idx * stepX
+                    row.preFullAccuracy?.let { acc ->
+                        val y = topPad + chartH * (1f - acc.toFloat().coerceIn(0f, 1f) * animProgress)
+                        preCoords.add(Offset(x, y) to acc)
+                    }
+                    row.postFullAccuracy?.let { acc ->
+                        val y = topPad + chartH * (1f - acc.toFloat().coerceIn(0f, 1f) * animProgress)
+                        postCoords.add(Offset(x, y) to acc)
+                    }
+
+                    val measuredName = textMeasurer.measure(row.participant, axisStyle)
+                    drawText(
+                        measuredName,
+                        topLeft = Offset(
+                            x = (x - measuredName.size.width / 2f)
+                                .coerceIn(leftPad, (size.width - measuredName.size.width).coerceAtLeast(leftPad)),
+                            y = topPad + chartH + 8.dp.toPx()
+                        )
+                    )
+                }
+
+                // Draw PRE gray smooth line
+                if (preCoords.size >= 2) {
+                    val prePath = smoothPath(preCoords.map { it.first })
+                    drawPath(
+                        path = prePath,
+                        color = HapticSecondaryText,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+
+                // Draw POST lime smooth line with gradient fill
+                if (postCoords.size >= 2) {
+                    val postPoints = postCoords.map { it.first }
+                    val postPath = smoothPath(postPoints)
+                    val fillPath = Path().apply {
+                        addPath(postPath)
+                        lineTo(postPoints.last().x, topPad + chartH)
+                        lineTo(postPoints.first().x, topPad + chartH)
+                        close()
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(HapticLime.copy(alpha = 0.32f), Color.Transparent),
+                            startY = topPad,
+                            endY = topPad + chartH
+                        )
+                    )
+                    drawPath(
+                        path = postPath,
+                        color = HapticLime,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+
+                // Markers & value labels
+                preCoords.forEach { (pt, acc) ->
+                    drawCircle(color = HapticCardBase, radius = 4.5.dp.toPx(), center = pt)
+                    drawCircle(color = HapticSecondaryText, radius = 3.5.dp.toPx(), center = pt)
+                    val measuredVal = textMeasurer.measure("${(acc * 100).roundToInt()}%", preValueStyle)
+                    drawText(
+                        measuredVal,
+                        topLeft = Offset(
+                            x = (pt.x - measuredVal.size.width / 2f)
+                                .coerceIn(leftPad, (size.width - measuredVal.size.width).coerceAtLeast(leftPad)),
+                            y = (pt.y + 6.dp.toPx()).coerceAtMost(topPad + chartH - measuredVal.size.height)
+                        )
+                    )
+                }
+                postCoords.forEach { (pt, acc) ->
+                    drawCircle(color = HapticLime, radius = 5.dp.toPx(), center = pt)
+                    drawCircle(color = HapticWhite, radius = 2.5.dp.toPx(), center = pt)
+                    val measuredVal = textMeasurer.measure("${(acc * 100).roundToInt()}%", postValueStyle)
+                    drawText(
+                        measuredVal,
+                        topLeft = Offset(
+                            x = (pt.x - measuredVal.size.width / 2f)
+                                .coerceIn(leftPad, (size.width - measuredVal.size.width).coerceAtLeast(leftPad)),
+                            y = (pt.y - measuredVal.size.height - 5.dp.toPx()).coerceAtLeast(0f)
+                        )
+                    )
+                }
+            }
+        } else {
+            // Fewer than 2 participants: show a pill-bar pair for PRE vs POST
+            val single = rows.firstOrNull()
+            if (single != null) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                ) {
+                    val leftPad = 38.dp.toPx()
+                    val topPad = 24.dp.toPx()
+                    val bottomPad = 32.dp.toPx()
+                    val chartW = (size.width - leftPad).coerceAtLeast(1f)
+                    val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+                    listOf(0f, 0.5f, 1.0f).forEach { level ->
+                        val y = topPad + chartH * (1f - level)
+                        drawLine(
+                            color = HapticBorder,
+                            start = Offset(leftPad, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.dp.toPx()
+                        )
                         val measured = textMeasurer.measure("${(level * 100).toInt()}%", axisStyle)
                         drawText(measured, topLeft = Offset(0f, y - measured.size.height / 2f))
                     }
-                }
 
-                val groupWidth = chartW / entries.size
-                entries.forEachIndexed { index, (label, preScore, postScore) ->
-                    val groupLeft = leftPad + index * groupWidth
-                    val barW = (groupWidth * 0.28f).coerceAtLeast(6f)
-                    val gap = barW * 0.25f
-                    val centerOffset = (groupWidth - (barW * 2 + gap)) / 2f
+                    val barW = 28.dp.toPx()
+                    val radius = CornerRadius(barW / 2f, barW / 2f)
+                    val pairGap = 24.dp.toPx()
+                    val centerX = leftPad + chartW / 2f
+                    val preLeft = centerX - barW - pairGap / 2f
+                    val postLeft = centerX + pairGap / 2f
 
-                    if (preScore.total > 0) {
-                        val h = chartH * preScore.accuracy.toFloat().coerceIn(0f, 1f)
-                        drawRect(
-                            color = preColor,
-                            topLeft = Offset(groupLeft + centerOffset, topPad + chartH - h),
-                            size = Size(barW, h)
-                        )
-                    }
-                    if (postScore.total > 0) {
-                        val h = chartH * postScore.accuracy.toFloat().coerceIn(0f, 1f)
-                        drawRect(
-                            color = postColor,
-                            topLeft = Offset(groupLeft + centerOffset + barW + gap, topPad + chartH - h),
-                            size = Size(barW, h)
-                        )
-                    }
-
-                    // Thin chance-floor line across this field's bars
-                    val chanceY = topPad + chartH * (1f - preScore.chanceFloor.toFloat().coerceIn(0f, 1f))
-                    drawLine(
-                        color = chanceColor,
-                        start = Offset(groupLeft + centerOffset - 2f, chanceY),
-                        end = Offset(groupLeft + centerOffset + barW * 2 + gap + 2f, chanceY),
-                        strokeWidth = 1.5.dp.toPx()
+                    // Background capsule tracks
+                    drawRoundRect(
+                        color = HapticInactiveTrack.copy(alpha = 0.25f),
+                        topLeft = Offset(preLeft, topPad),
+                        size = Size(barW, chartH),
+                        cornerRadius = radius
+                    )
+                    drawRoundRect(
+                        color = HapticInactiveTrack.copy(alpha = 0.25f),
+                        topLeft = Offset(postLeft, topPad),
+                        size = Size(barW, chartH),
+                        cornerRadius = radius
                     )
 
-                    val measuredLabel = textMeasurer.measure(label, axisStyle)
+                    single.preFullAccuracy?.let { acc ->
+                        val h = (chartH * acc.toFloat().coerceIn(0f, 1f) * animProgress).coerceAtLeast(barW * 0.6f)
+                        val barTop = topPad + chartH - h
+                        drawRoundRect(
+                            color = Color(0xFF4A4A4A).copy(alpha = 0.85f),
+                            topLeft = Offset(preLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius
+                        )
+                        val txt = textMeasurer.measure("${(acc * 100).roundToInt()}%", preValueStyle)
+                        drawText(
+                            txt,
+                            topLeft = Offset(
+                                preLeft + (barW - txt.size.width) / 2f,
+                                (barTop - txt.size.height - 4.dp.toPx()).coerceAtLeast(0f)
+                            )
+                        )
+                    }
+
+                    single.postFullAccuracy?.let { acc ->
+                        val h = (chartH * acc.toFloat().coerceIn(0f, 1f) * animProgress).coerceAtLeast(barW * 0.6f)
+                        val barTop = topPad + chartH - h
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(HapticLimeBright, HapticLime, HapticLimeDeep),
+                                startY = barTop,
+                                endY = barTop + h
+                            ),
+                            topLeft = Offset(postLeft, barTop),
+                            size = Size(barW, h),
+                            cornerRadius = radius
+                        )
+                        val txt = textMeasurer.measure("${(acc * 100).roundToInt()}%", postValueStyle)
+                        drawText(
+                            txt,
+                            topLeft = Offset(
+                                postLeft + (barW - txt.size.width) / 2f,
+                                (barTop - txt.size.height - 4.dp.toPx()).coerceAtLeast(0f)
+                            )
+                        )
+                    }
+
+                    val preLabel = textMeasurer.measure("PRE", axisStyle)
                     drawText(
-                        measuredLabel,
-                        topLeft = Offset(
-                            groupLeft + (groupWidth - measuredLabel.size.width) / 2f,
-                            topPad + chartH + 4.dp.toPx()
-                        )
+                        preLabel,
+                        topLeft = Offset(preLeft + (barW - preLabel.size.width) / 2f, topPad + chartH + 8.dp.toPx())
+                    )
+                    val postLabel = textMeasurer.measure("POST", axisStyle)
+                    drawText(
+                        postLabel,
+                        topLeft = Offset(postLeft + (barW - postLabel.size.width) / 2f, topPad + chartH + 8.dp.toPx())
                     )
                 }
             }
@@ -403,75 +1132,104 @@ private fun PrePostBarChartCard(results: StudyResults) {
     }
 }
 
-@Composable
-private fun ConfusionMatricesSection(results: StudyResults) {
-    val combined = results.combinedSummary
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text = "Confusion Matrices (Selected Data)", style = MaterialTheme.typography.titleMedium)
+private fun smoothPath(points: List<Offset>): Path = Path().apply {
+    moveTo(points.first().x, points.first().y)
+    for (i in 0 until points.lastIndex) {
+        val p0 = points[i]
+        val p1 = points[i + 1]
+        val midX = (p0.x + p1.x) / 2f
+        cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+    }
+}
 
-        ConfusionMatrixCard("Urgency", combined.urgencyConfusion) {
-            when (it) {
-                Urgency.LOW -> "Low"
-                Urgency.MEDIUM -> "Med"
-                Urgency.HIGH -> "High"
+@Composable
+private fun WhatGotMixedUpCard(
+    results: StudyResults,
+    pagerState: PagerState
+) {
+    val combined = results.combinedSummary
+    val fieldNames = listOf("Urgency", "Direction", "Distance", "Confirm")
+    val scope = rememberCoroutineScope()
+
+    AppCard(
+        title = "What got mixed up",
+        showMoreIcon = true
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            fieldNames.forEachIndexed { index, name ->
+                PillChip(
+                    text = name,
+                    selected = pagerState.currentPage == index,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } }
+                )
             }
         }
-        ConfusionMatrixCard("Direction", combined.directionConfusion) {
-            when (it) {
-                Direction.LEFT -> "Left"
-                Direction.RIGHT -> "Right"
-                Direction.STRAIGHT -> "Straight"
-                Direction.TURN_AROUND -> "Turn"
-            }
-        }
-        ConfusionMatrixCard("Distance", combined.distanceConfusion) {
-            when (it) {
-                Distance.FAR -> "Far"
-                Distance.MID -> "Mid"
-                Distance.NEAR -> "Near"
-            }
-        }
-        ConfusionMatrixCard("Confirm", combined.confirmConfusion) {
-            when (it) {
-                Confirm.NONE -> "No"
-                Confirm.ACTION_REQUIRED -> "Yes"
+
+        HorizontalPager(
+            state = pagerState,
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) { page ->
+            when (page) {
+                0 -> ConfusionHeatmapPage(
+                    matrix = combined.urgencyConfusion,
+                    shortLabel = ::urgencyShortLabel
+                )
+                1 -> ConfusionHeatmapPage(
+                    matrix = combined.directionConfusion,
+                    shortLabel = ::directionShortLabel
+                )
+                2 -> ConfusionHeatmapPage(
+                    matrix = combined.distanceConfusion,
+                    shortLabel = ::distanceShortLabel
+                )
+                else -> ConfusionHeatmapPage(
+                    matrix = combined.confirmConfusion,
+                    shortLabel = ::confirmShortLabel
+                )
             }
         }
     }
 }
 
 @Composable
-private fun <T : Enum<T>> ConfusionMatrixCard(
-    title: String,
+private fun <T : Enum<T>> ConfusionHeatmapPage(
     matrix: ConfusionMatrix<T>,
     shortLabel: (T) -> String
 ) {
-    val topMistake = ResultsAnalyzer.mostConfusedPair(matrix)
-    val sentence = ResultsAnalyzer.formatMostConfusedSentence(matrix, shortLabel)
-    val diagColor = TargetMetColor.copy(alpha = 0.14f)
-    val mistakeColor = MaterialTheme.colorScheme.errorContainer
+    val maxCount = matrix.counts.flatten().maxOrNull()?.coerceAtLeast(1) ?: 1
+    val insight = ResultsAnalyzer.formatMostConfusedSentence(matrix, shortLabel)
+    val cellShape = RoundedCornerShape(10.dp)
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
+    NestedCard(contentPadding = PaddingValues(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Rows = played, Columns = chosen",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Rows = played • Columns = chosen",
+                fontSize = 12.sp,
+                color = HapticSecondaryText
             )
 
             // Column headers
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text("", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Spacer(modifier = Modifier.weight(1f))
                 matrix.labels.forEach { colLabel ->
                     Text(
                         text = shortLabel(colLabel),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HapticSecondaryText,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -480,35 +1238,53 @@ private fun <T : Enum<T>> ConfusionMatrixCard(
             matrix.labels.forEachIndexed { r, rowLabel ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = shortLabel(rowLabel),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HapticWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    matrix.labels.forEachIndexed { c, colLabel ->
+                    matrix.labels.forEachIndexed { c, _ ->
                         val count = matrix.counts[r][c]
-                        val isBestMistake = topMistake != null &&
-                            topMistake.expected == rowLabel &&
-                            topMistake.actual == colLabel
-                        val bg = when {
-                            isBestMistake -> mistakeColor
-                            r == c && count > 0 -> diagColor
-                            else -> Color.Transparent
+                        val ratio = (count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
+                        val cellBg = if (count == 0) {
+                            HapticNestedSurface
+                        } else {
+                            lerp(HapticNestedSurface, HapticLime, 0.22f + ratio * 0.78f)
                         }
+                        val textColor = if (count > 0 && ratio > 0.35f) HapticNearBlack else HapticWhite
+                        val isDiagonal = r == c
+
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(bg)
-                                .padding(vertical = 4.dp),
+                                .height(36.dp)
+                                .clip(cellShape)
+                                .background(cellBg, cellShape)
+                                .then(
+                                    if (isDiagonal) {
+                                        Modifier.border(
+                                            width = 1.5.dp,
+                                            color = if (count > 0) HapticWhite else HapticWhite.copy(alpha = 0.55f),
+                                            shape = cellShape
+                                        )
+                                    } else {
+                                        Modifier.border(1.dp, HapticBorder, cellShape)
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = count.toString(),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isBestMistake || r == c) FontWeight.Bold else FontWeight.Normal
+                                fontSize = 13.sp,
+                                fontWeight = if (isDiagonal || count > 0) FontWeight.Bold else FontWeight.Normal,
+                                color = textColor
                             )
                         }
                     }
@@ -516,64 +1292,135 @@ private fun <T : Enum<T>> ConfusionMatrixCard(
             }
 
             Text(
-                text = sentence,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (topMistake != null) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                text = insight,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = if (ResultsAnalyzer.mostConfusedPair(matrix) != null) HapticWhite else HapticSecondaryText
             )
         }
     }
 }
 
 @Composable
-private fun PerParticipantTableCard(rows: List<ParticipantRow>) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(text = "Per-Participant Full-Message Accuracy", style = MaterialTheme.typography.titleMedium)
+private fun MostConfusedPairsCard(
+    results: StudyResults,
+    onSelectFieldPage: (Int) -> Unit
+) {
+    val topPairs = remember(results) {
+        buildList {
+            addAll(collectConfusedPairs(0, "Urgency", results.combinedSummary.urgencyConfusion, ::urgencyShortLabel))
+            addAll(collectConfusedPairs(1, "Direction", results.combinedSummary.directionConfusion, ::directionShortLabel))
+            addAll(collectConfusedPairs(2, "Distance", results.combinedSummary.distanceConfusion, ::distanceShortLabel))
+            addAll(collectConfusedPairs(3, "Confirm", results.combinedSummary.confirmConfusion, ::confirmShortLabel))
+        }
+            .sortedByDescending { it.count }
+            .take(5)
+    }
 
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text("Participant", Modifier.weight(1.2f), style = MaterialTheme.typography.labelSmall)
-                Text("PRE Full %", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("POST Full %", Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-                Text("Trials", Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End)
-            }
-            HorizontalDivider()
-
-            rows.forEach { row ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(row.participant, Modifier.weight(1.2f), style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        row.preFullAccuracy?.let { "${"%.0f".format(it * 100)}%" } ?: "—",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.End
-                    )
-                    Text(
-                        row.postFullAccuracy?.let { "${"%.0f".format(it * 100)}%" } ?: "—",
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.End
-                    )
-                    Text(
-                        row.trialCount.toString(),
-                        Modifier.weight(0.7f),
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.End
-                    )
-                }
+    AppCard(
+        title = "Most confused pairs",
+        showMoreIcon = true
+    ) {
+        if (topPairs.isEmpty()) {
+            ListRow(
+                title = "No mistakes recorded",
+                subtitle = "Every field matched what was played"
+            )
+        } else {
+            topPairs.forEach { pair ->
+                val unit = if (pair.count == 1) "time" else "times"
+                ListRow(
+                    title = "${pair.expectedLabel} → ${pair.actualLabel}",
+                    subtitle = "${pair.fieldName} • Mistaken ${pair.count} $unit",
+                    trailingText = "${pair.count}x",
+                    onClick = { onSelectFieldPage(pair.fieldIndex) }
+                )
             }
         }
     }
 }
 
-private fun formatPct(score: FieldScore): String =
-    if (score.total == 0) "—" else "${"%.0f".format(score.accuracy * 100)}%"
+@Composable
+private fun ParticipantsListCard(
+    rows: List<ParticipantRow>,
+    selectedParticipant: String?,
+    onToggleParticipant: (String) -> Unit
+) {
+    AppCard(
+        title = "Participants",
+        showMoreIcon = true
+    ) {
+        rows.forEach { row ->
+            val prePct = row.preFullAccuracy?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+            val postPct = row.postFullAccuracy?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+            val delta = if (row.preFullAccuracy != null && row.postFullAccuracy != null) {
+                val diff = ((row.postFullAccuracy - row.preFullAccuracy) * 100.0).roundToInt()
+                val sign = if (diff >= 0) "+" else ""
+                "$sign$diff pts"
+            } else {
+                null
+            }
+            val titleSuffix = if (selectedParticipant == row.participant) " (filtered)" else ""
+            ListRow(
+                title = "${row.participant}$titleSuffix",
+                subtitle = "PRE $prePct to POST $postPct • ${row.trialCount} trials",
+                trailingText = delta ?: postPct,
+                onClick = { onToggleParticipant(row.participant) }
+            )
+        }
+    }
+}
 
-private fun formatCc(score: FieldScore): String =
-    if (score.total == 0) "—" else "cc ${"%.2f".format(score.chanceCorrected)}"
+private fun <T : Enum<T>> collectConfusedPairs(
+    fieldIndex: Int,
+    fieldName: String,
+    matrix: ConfusionMatrix<T>,
+    shortLabel: (T) -> String
+): List<RankedConfusionPair> {
+    val result = mutableListOf<RankedConfusionPair>()
+    for (r in matrix.labels.indices) {
+        for (c in matrix.labels.indices) {
+            if (r == c) continue
+            val count = matrix.counts[r][c]
+            if (count > 0) {
+                result.add(
+                    RankedConfusionPair(
+                        fieldIndex = fieldIndex,
+                        fieldName = fieldName,
+                        expectedLabel = shortLabel(matrix.labels[r]),
+                        actualLabel = shortLabel(matrix.labels[c]),
+                        count = count
+                    )
+                )
+            }
+        }
+    }
+    return result
+}
+
+private fun urgencyShortLabel(u: Urgency): String = when (u) {
+    Urgency.LOW -> "Low"
+    Urgency.MEDIUM -> "Med"
+    Urgency.HIGH -> "High"
+}
+
+private fun directionShortLabel(d: Direction): String = when (d) {
+    Direction.LEFT -> "Left"
+    Direction.RIGHT -> "Right"
+    Direction.STRAIGHT -> "Straight"
+    Direction.TURN_AROUND -> "Turn"
+}
+
+private fun distanceShortLabel(d: Distance): String = when (d) {
+    Distance.FAR -> "Far"
+    Distance.MID -> "Mid"
+    Distance.NEAR -> "Near"
+}
+
+private fun confirmShortLabel(c: Confirm): String = when (c) {
+    Confirm.NONE -> "No"
+    Confirm.ACTION_REQUIRED -> "Yes"
+}
+
+private fun formatPct(score: FieldScore): String =
+    if (score.total == 0) "—" else "${(score.accuracy * 100).roundToInt()}%"
