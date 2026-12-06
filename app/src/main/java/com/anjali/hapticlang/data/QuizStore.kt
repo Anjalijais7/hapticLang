@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.anjali.hapticlang.data.cloud.CloudSyncEngine
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Confirm
 import com.anjali.hapticlang.domain.model.Direction
@@ -17,6 +18,7 @@ import com.anjali.hapticlang.domain.quiz.HoldingType
 import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,14 +33,45 @@ class QuizStore(private val context: Context) {
     private val recordsKey = stringPreferencesKey("quiz_records_json")
 
     val records: Flow<List<QuizRecord>> = context.quizDataStore.data.map { prefs ->
-        decodeRecords(prefs[recordsKey])
+        CloudSyncEngine.migrateLegacyRecords(decodeRecords(prefs[recordsKey])).records
+    }
+
+    suspend fun getRecordsSnapshot(): List<QuizRecord> {
+        migrateLegacyIdsIfNeeded()
+        return records.first()
+    }
+
+    suspend fun migrateLegacyIdsIfNeeded() {
+        context.quizDataStore.edit { prefs ->
+            val decoded = decodeRecords(prefs[recordsKey])
+            val migration = CloudSyncEngine.migrateLegacyRecords(decoded)
+            if (migration.migratedAny) {
+                prefs[recordsKey] = encodeRecords(migration.records)
+            }
+        }
     }
 
     suspend fun appendRecord(record: QuizRecord) {
         context.quizDataStore.edit { prefs ->
-            val current = decodeRecords(prefs[recordsKey]).toMutableList()
-            current.add(record)
+            val current = CloudSyncEngine.migrateLegacyRecords(
+                decodeRecords(prefs[recordsKey])
+            ).records.toMutableList()
+            val withId = if (record.id.isBlank()) {
+                record.copy(id = CloudSyncEngine.deterministicLegacyRecordId(record))
+            } else {
+                record
+            }
+            if (current.none { it.id == withId.id }) {
+                current.add(withId)
+            }
             prefs[recordsKey] = encodeRecords(current)
+        }
+    }
+
+    suspend fun replaceRecords(records: List<QuizRecord>) {
+        val normalized = CloudSyncEngine.migrateLegacyRecords(records).records
+        context.quizDataStore.edit { prefs ->
+            prefs[recordsKey] = encodeRecords(normalized)
         }
     }
 
@@ -69,6 +102,7 @@ class QuizStore(private val context: Context) {
     }
 
     private fun recordToJson(r: QuizRecord): JSONObject = JSONObject().apply {
+        put("id", r.id)
         put("participant", r.participant)
         put("timestampMs", r.timestampMs)
         put("roundType", r.roundType.name)
@@ -120,7 +154,8 @@ class QuizStore(private val context: Context) {
             holding = HoldingType.valueOf(obj.getString("holding")),
             caseState = CaseState.valueOf(obj.getString("caseState")),
             profile = jsonToProfile(obj.getJSONObject("profile")),
-            profileVersion = obj.optInt("profileVersion", 1)
+            profileVersion = obj.optInt("profileVersion", 1),
+            id = obj.optString("id", "")
         )
     }.getOrNull()
 

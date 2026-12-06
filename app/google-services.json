@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "97630259163",
+    "project_id": "hapticlang",
+    "storage_bucket": "hapticlang.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:97630259163:android:d0ff3aa14bde6c46d289fe",
+        "android_client_info": {
+          "package_name": "com.anjali.hapticlang"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBluTdRZil41XagM8dd4ZiLi9MTUPnEiZQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

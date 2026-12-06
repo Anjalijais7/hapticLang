@@ -1,11 +1,18 @@
 package com.anjali.hapticlang.ui
 
 import android.os.Build
+import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.anjali.hapticlang.data.ProfileStore
 import com.anjali.hapticlang.data.QuizStore
+import com.anjali.hapticlang.data.cloud.AuthOpResult
+import com.anjali.hapticlang.data.cloud.AuthRepository
+import com.anjali.hapticlang.data.cloud.AuthUser
+import com.anjali.hapticlang.data.cloud.CloudSyncEngine
+import com.anjali.hapticlang.data.cloud.CloudSyncRepository
+import com.anjali.hapticlang.data.cloud.SyncState
 import com.anjali.hapticlang.di.AppContainer
 import com.anjali.hapticlang.domain.codec.HapticCodec
 import com.anjali.hapticlang.domain.encode.HapticEncoder
@@ -30,11 +37,22 @@ import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import com.anjali.hapticlang.domain.quiz.QuizSummary
 import com.anjali.hapticlang.domain.quiz.Scoring
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class AccountUiState(
+    val isConfigured: Boolean = false,
+    val user: AuthUser? = null,
+    val syncState: SyncState = SyncState.Idle,
+    val isAuthBusy: Boolean = false,
+    val isDeletingCloudData: Boolean = false,
+    val authError: String? = null,
+    val authNotice: String? = null
+)
 
 data class HapticUiState(
     val isLoaded: Boolean = false,
@@ -86,6 +104,7 @@ sealed interface QuizPhase {
         val profileAtStart: UserProfile,
         val profileVersionAtStart: Int,
         val trials: List<HapticMessage>,
+        val roundId: String = UUID.randomUUID().toString(),
         val currentIndex: Int = 0,
         val hasPlayedInitial: Boolean = false,
         val replaysUsed: Int = 0,
@@ -137,7 +156,7 @@ sealed interface QuizPhase {
 
 /**
  * Shared state holder for per-participant UserProfile, shared device calibration,
- * Environment, CapabilityTier, Composer, Training, and Quiz rounds.
+ * Environment, CapabilityTier, Composer, Training, Quiz rounds, and optional Account/Cloud Sync.
  */
 class HapticLangViewModel(
     container: AppContainer
@@ -145,6 +164,8 @@ class HapticLangViewModel(
 
     private val profileStore: ProfileStore = container.profileStore
     private val quizStore: QuizStore = container.quizStore
+    private val authRepository: AuthRepository = container.authRepository
+    private val cloudSyncRepository: CloudSyncRepository = container.cloudSyncRepository
     private val playbackController = PlaybackController(
         scope = viewModelScope,
         player = container.hapticPlayer
@@ -155,6 +176,15 @@ class HapticLangViewModel(
     )
     val uiState: StateFlow<HapticUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackState> = playbackController.state
+
+    private val _accountState = MutableStateFlow(
+        AccountUiState(
+            isConfigured = cloudSyncRepository.isConfigured,
+            user = authRepository.currentUser.value,
+            syncState = cloudSyncRepository.syncState.value
+        )
+    )
+    val accountState: StateFlow<AccountUiState> = _accountState.asStateFlow()
 
     private val _quizPhase = MutableStateFlow<QuizPhase>(QuizPhase.Setup)
     val quizPhase: StateFlow<QuizPhase> = _quizPhase.asStateFlow()
@@ -211,7 +241,164 @@ class HapticLangViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            authRepository.currentUser.collect { user ->
+                _accountState.update { it.copy(user = user) }
+            }
+        }
+        viewModelScope.launch {
+            cloudSyncRepository.syncState.collect { syncState ->
+                _accountState.update { it.copy(syncState = syncState) }
+            }
+        }
+        // Migrate legacy local record IDs cleanly and sync on app start when signed in.
+        viewModelScope.launch {
+            runCatching { quizStore.migrateLegacyIdsIfNeeded() }
+            if (authRepository.currentUser.value != null && cloudSyncRepository.isConfigured) {
+                cloudSyncRepository.syncNow()
+            }
+        }
     }
+
+    // --- Optional Account & Cloud Sync actions ---
+
+    fun signIn(email: String, password: String, onSuccess: () -> Unit = {}) {
+        val trimmedEmail = email.trim()
+        val validationError = validateAuthInput(trimmedEmail, password, requireMinLength = false)
+        if (validationError != null) {
+            _accountState.update { it.copy(authError = validationError, authNotice = null) }
+            return
+        }
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthBusy = true, authError = null, authNotice = null) }
+            when (val res = authRepository.signIn(trimmedEmail, password)) {
+                is AuthOpResult.Success -> {
+                    _accountState.update { it.copy(isAuthBusy = false, authError = null) }
+                    onSuccess()
+                    cloudSyncRepository.syncNow()
+                }
+                is AuthOpResult.Error -> {
+                    _accountState.update { it.copy(isAuthBusy = false, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun signUp(email: String, password: String, onSuccess: () -> Unit = {}) {
+        val trimmedEmail = email.trim()
+        val validationError = validateAuthInput(trimmedEmail, password, requireMinLength = true)
+        if (validationError != null) {
+            _accountState.update { it.copy(authError = validationError, authNotice = null) }
+            return
+        }
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthBusy = true, authError = null, authNotice = null) }
+            when (val res = authRepository.signUp(trimmedEmail, password)) {
+                is AuthOpResult.Success -> {
+                    _accountState.update { it.copy(isAuthBusy = false, authError = null) }
+                    onSuccess()
+                    cloudSyncRepository.syncNow()
+                }
+                is AuthOpResult.Error -> {
+                    _accountState.update { it.copy(isAuthBusy = false, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String) {
+        val trimmedEmail = email.trim()
+        if (trimmedEmail.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
+            _accountState.update {
+                it.copy(authError = "Enter a valid email address first to reset your password.", authNotice = null)
+            }
+            return
+        }
+        viewModelScope.launch {
+            _accountState.update { it.copy(isAuthBusy = true, authError = null, authNotice = null) }
+            when (val res = authRepository.sendPasswordReset(trimmedEmail)) {
+                is AuthOpResult.Success -> {
+                    _accountState.update {
+                        it.copy(
+                            isAuthBusy = false,
+                            authError = null,
+                            authNotice = res.message ?: "Password reset email sent."
+                        )
+                    }
+                }
+                is AuthOpResult.Error -> {
+                    _accountState.update { it.copy(isAuthBusy = false, authError = res.message) }
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        authRepository.signOut()
+        cloudSyncRepository.resetStatus()
+        _accountState.update {
+            it.copy(
+                user = null,
+                syncState = SyncState.Idle,
+                authError = null,
+                authNotice = null
+            )
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            _accountState.update { it.copy(authError = null, authNotice = null) }
+            cloudSyncRepository.syncNow()
+        }
+    }
+
+    fun deleteCloudData() {
+        viewModelScope.launch {
+            _accountState.update {
+                it.copy(isDeletingCloudData = true, authError = null, authNotice = null)
+            }
+            val result = cloudSyncRepository.deleteCloudData()
+            _accountState.update { current ->
+                if (result.isSuccess) {
+                    current.copy(
+                        isDeletingCloudData = false,
+                        authError = null,
+                        authNotice = "Cloud data deleted. Your local data on this phone was kept."
+                    )
+                } else {
+                    current.copy(
+                        isDeletingCloudData = false,
+                        authError = result.exceptionOrNull()?.message
+                            ?: "Could not delete cloud data right now."
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAccountMessages() {
+        _accountState.update { it.copy(authError = null, authNotice = null) }
+    }
+
+    private fun validateAuthInput(
+        email: String,
+        password: String,
+        requireMinLength: Boolean
+    ): String? {
+        if (email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            return "Please enter a valid email address."
+        }
+        if (password.isEmpty()) {
+            return "Please enter your password."
+        }
+        if (requireMinLength && password.length < 6) {
+            return "Password must be at least 6 characters."
+        }
+        return null
+    }
+
+    // --- Existing Profile, Calibration, Composer & Training actions ---
 
     fun selectParticipant(label: String) {
         val normalized = ProfileStore.normalizeLabel(label)
@@ -443,7 +630,8 @@ class HapticLangViewModel(
             holding = phase.holding,
             caseState = phase.caseState,
             profile = phase.profileAtStart,
-            profileVersion = phase.profileVersionAtStart
+            profileVersion = phase.profileVersionAtStart,
+            id = CloudSyncEngine.buildTrialRecordId(phase.roundId, phase.currentTrialNumber)
         )
 
         viewModelScope.launch { quizStore.appendRecord(record) }
@@ -527,6 +715,9 @@ class HapticLangViewModel(
                 newVersion = newVersion,
                 record = adaptationRecord
             )
+            if (authRepository.currentUser.value != null && cloudSyncRepository.isConfigured) {
+                cloudSyncRepository.syncNow()
+            }
         }
 
         _quizPhase.value = QuizPhase.Summary(

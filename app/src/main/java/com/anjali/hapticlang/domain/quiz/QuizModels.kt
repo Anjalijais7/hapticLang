@@ -52,7 +52,8 @@ data class QuizRecord(
     val holding: HoldingType,
     val caseState: CaseState,
     val profile: UserProfile,
-    val profileVersion: Int = 1
+    val profileVersion: Int = 1,
+    val id: String = ""
 )
 
 data class FieldScore(

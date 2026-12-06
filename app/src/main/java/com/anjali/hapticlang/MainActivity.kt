@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
+    val accountState by viewModel.accountState.collectAsState()
     val quizPhase by viewModel.quizPhase.collectAsState()
     val quizRecords by viewModel.quizRecords.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
@@ -308,6 +309,14 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                 )
                 AppTab.SETTINGS -> SettingsScreen(
                     uiState = uiState,
+                    accountState = accountState,
+                    onSignIn = viewModel::signIn,
+                    onSignUp = viewModel::signUp,
+                    onSendPasswordReset = viewModel::sendPasswordReset,
+                    onSignOut = viewModel::signOut,
+                    onSyncNow = viewModel::syncNow,
+                    onDeleteCloudData = viewModel::deleteCloudData,
+                    onClearAccountMessages = viewModel::clearAccountMessages,
                     onSelectParticipant = viewModel::selectParticipant,
                     onSelectEnvironment = viewModel::setEnvironment,
                     onSetForceFullStrength = viewModel::setForceFullStrength,

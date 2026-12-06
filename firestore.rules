@@ -1,0 +1,206 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (HapticLang)
+// ===============================================================
+//
+// Document: users/{userId}
+//   - updatedAtMs: int (required, >= 0)
+//
+// Collection: users/{userId}/quizRecords/{recordId}
+//   - id: string (required, 1..140 chars)
+//   - participant: string (required, 1..40 chars)
+//   - timestampMs: int (required, >= 0)
+//   - roundType: string (required, one of PRE, PRACTICE, POST)
+//   - trialCount: int (required, 1..100)
+//   - feedbackShown: bool (required)
+//   - seed: int (required)
+//   - trialNumber: int (required, 1..100)
+//   - expected: map (required: urgency, direction, distance, confirm enums)
+//   - actual: map (required: urgency, direction, distance, confirm enums)
+//   - urgencyCorrect: bool (required)
+//   - directionCorrect: bool (required)
+//   - distanceCorrect: bool (required)
+//   - confirmCorrect: bool (required)
+//   - fullCorrect: bool (required)
+//   - replaysUsed: int (required, 0..10)
+//   - environment: string (required, one of QUIET, WALKING, POCKET)
+//   - tier: string (required, one of NONE, ON_OFF, AMPLITUDE, PRIMITIVES)
+//   - forceFullStrength: bool (required)
+//   - deviceModel: string (required, 1..80 chars)
+//   - holding: string (required, one of HAND, POCKET, TABLE)
+//   - caseState: string (required, one of ON, OFF)
+//   - profile: map (required: speedScale, fieldGapOffset, tickDuration, amplitudeScale, repeatMessage)
+//   - profileVersion: int (required, 1..10000)
+//
+// Document: users/{userId}/settings/device
+//   - amplitudeScale: number (required, 0.6..1.5)
+//   - hasCompletedCalibration: bool (required)
+//   - updatedAtMs: int (required, >= 0)
+//
+// Collection: users/{userId}/participantProfiles/{label}
+//   - label: string (required, 1..40 chars)
+//   - speedScale: number (required, 0.8..1.2)
+//   - fieldGapOffset: int (required, 0..100)
+//   - tickDuration: int (required, 60..100)
+//   - repeatMessage: bool (required)
+//   - profileVersion: int (required, 1..10000)
+//   - updatedAtMs: int (required, >= 0)
+//   - adaptations: list (required, <= 10 entries)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidMessageMap(m) {
+      return m is map &&
+        m.keys().hasOnly(['urgency', 'direction', 'distance', 'confirm']) &&
+        m.keys().hasAll(['urgency', 'direction', 'distance', 'confirm']) &&
+        m.urgency in ['LOW', 'MEDIUM', 'HIGH'] &&
+        m.direction in ['LEFT', 'RIGHT', 'STRAIGHT', 'TURN_AROUND'] &&
+        m.distance in ['FAR', 'MID', 'NEAR'] &&
+        m.confirm in ['NONE', 'ACTION_REQUIRED'];
+    }
+
+    function isValidProfileMap(p) {
+      return p is map &&
+        p.keys().hasOnly(['speedScale', 'fieldGapOffset', 'tickDuration', 'amplitudeScale', 'repeatMessage']) &&
+        p.keys().hasAll(['speedScale', 'fieldGapOffset', 'tickDuration', 'amplitudeScale', 'repeatMessage']) &&
+        p.speedScale is number && p.speedScale >= 0.8 && p.speedScale <= 1.2 &&
+        p.fieldGapOffset is int && p.fieldGapOffset >= 0 && p.fieldGapOffset <= 100 &&
+        p.tickDuration is int && p.tickDuration >= 60 && p.tickDuration <= 100 &&
+        p.amplitudeScale is number && p.amplitudeScale >= 0.6 && p.amplitudeScale <= 1.5 &&
+        p.repeatMessage is bool;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserRoot(data) {
+      return hasOnlyAllowedFields(['updatedAtMs']) &&
+        hasRequiredFields(['updatedAtMs']) &&
+        data.updatedAtMs is int &&
+        data.updatedAtMs >= 0;
+    }
+
+    function isValidQuizRecord(data, recordId) {
+      let allowed = [
+        'id', 'participant', 'timestampMs', 'roundType', 'trialCount',
+        'feedbackShown', 'seed', 'trialNumber', 'expected', 'actual',
+        'urgencyCorrect', 'directionCorrect', 'distanceCorrect',
+        'confirmCorrect', 'fullCorrect', 'replaysUsed', 'environment',
+        'tier', 'forceFullStrength', 'deviceModel', 'holding', 'caseState',
+        'profile', 'profileVersion'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        isValidString(data.id, 1, 140) &&
+        data.id == recordId &&
+        isValidString(data.participant, 1, 40) &&
+        data.timestampMs is int && data.timestampMs >= 0 &&
+        data.roundType in ['PRE', 'PRACTICE', 'POST'] &&
+        data.trialCount is int && data.trialCount >= 1 && data.trialCount <= 100 &&
+        data.feedbackShown is bool &&
+        data.seed is int &&
+        data.trialNumber is int && data.trialNumber >= 1 && data.trialNumber <= 100 &&
+        isValidMessageMap(data.expected) &&
+        isValidMessageMap(data.actual) &&
+        data.urgencyCorrect is bool &&
+        data.directionCorrect is bool &&
+        data.distanceCorrect is bool &&
+        data.confirmCorrect is bool &&
+        data.fullCorrect is bool &&
+        data.replaysUsed is int && data.replaysUsed >= 0 && data.replaysUsed <= 10 &&
+        data.environment in ['QUIET', 'WALKING', 'POCKET'] &&
+        data.tier in ['NONE', 'ON_OFF', 'AMPLITUDE', 'PRIMITIVES'] &&
+        data.forceFullStrength is bool &&
+        isValidString(data.deviceModel, 1, 80) &&
+        data.holding in ['HAND', 'POCKET', 'TABLE'] &&
+        data.caseState in ['ON', 'OFF'] &&
+        isValidProfileMap(data.profile) &&
+        data.profileVersion is int && data.profileVersion >= 1 && data.profileVersion <= 10000;
+    }
+
+    function isValidDeviceSettings(data) {
+      return hasOnlyAllowedFields(['amplitudeScale', 'hasCompletedCalibration', 'updatedAtMs']) &&
+        hasRequiredFields(['amplitudeScale', 'hasCompletedCalibration', 'updatedAtMs']) &&
+        data.amplitudeScale is number &&
+        data.amplitudeScale >= 0.6 &&
+        data.amplitudeScale <= 1.5 &&
+        data.hasCompletedCalibration is bool &&
+        data.updatedAtMs is int &&
+        data.updatedAtMs >= 0;
+    }
+
+    function isValidParticipantProfile(data) {
+      let allowed = [
+        'label', 'speedScale', 'fieldGapOffset', 'tickDuration',
+        'repeatMessage', 'profileVersion', 'updatedAtMs', 'adaptations'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(allowed) &&
+        isValidString(data.label, 1, 40) &&
+        data.speedScale is number && data.speedScale >= 0.8 && data.speedScale <= 1.2 &&
+        data.fieldGapOffset is int && data.fieldGapOffset >= 0 && data.fieldGapOffset <= 100 &&
+        data.tickDuration is int && data.tickDuration >= 60 && data.tickDuration <= 100 &&
+        data.repeatMessage is bool &&
+        data.profileVersion is int && data.profileVersion >= 1 && data.profileVersion <= 10000 &&
+        data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+        data.adaptations is list && data.adaptations.size() <= 10;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserRoot(request.resource.data);
+
+      match /quizRecords/{recordId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidQuizRecord(request.resource.data, recordId);
+      }
+
+      match /settings/{settingId} {
+        allow read, delete: if isOwner(userId) && settingId == 'device';
+        allow create, update: if isOwner(userId) && settingId == 'device' && isValidDeviceSettings(request.resource.data);
+      }
+
+      match /participantProfiles/{label} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidParticipantProfile(request.resource.data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

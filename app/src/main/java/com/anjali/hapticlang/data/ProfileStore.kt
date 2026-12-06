@@ -5,8 +5,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.anjali.hapticlang.data.cloud.DeviceCalibrationSnapshot
+import com.anjali.hapticlang.data.cloud.SyncedParticipantProfile
 import com.anjali.hapticlang.domain.encode.HapticTimings
 import com.anjali.hapticlang.domain.model.Environment
 import com.anjali.hapticlang.domain.model.UserProfile
@@ -15,6 +18,7 @@ import com.anjali.hapticlang.domain.profile.ParticipantProfileState
 import com.anjali.hapticlang.domain.profile.ProfileValidator
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,11 +28,13 @@ private val Context.profileDataStore by preferencesDataStore(name = "hapticlang_
 data class StoredPreferences(
     val activeParticipant: String = ProfileStore.DEFAULT_PARTICIPANT,
     val amplitudeScale: Float = 1.0f,
+    val deviceSettingsUpdatedAtMs: Long = 0L,
     val environment: Environment = Environment.QUIET,
     val forceFullStrength: Boolean = false,
     val hasCompletedCalibration: Boolean = false,
     val hasSeenVibrationHint: Boolean = false,
-    val participantProfiles: Map<String, ParticipantProfileState> = emptyMap()
+    val participantProfiles: Map<String, ParticipantProfileState> = emptyMap(),
+    val participantUpdatedAtMs: Map<String, Long> = emptyMap()
 ) {
     val activeParticipantState: ParticipantProfileState
         get() = participantProfiles[activeParticipant] ?: ParticipantProfileState()
@@ -45,6 +51,7 @@ class ProfileStore(private val context: Context) {
 
     private object Keys {
         val AMPLITUDE_SCALE = floatPreferencesKey("amplitude_scale")
+        val DEVICE_SETTINGS_UPDATED_AT_MS = longPreferencesKey("device_settings_updated_at_ms")
         val ENVIRONMENT = stringPreferencesKey("environment")
         val FORCE_FULL_STRENGTH = booleanPreferencesKey("force_full_strength")
         val HAS_COMPLETED_CALIBRATION = booleanPreferencesKey("has_completed_calibration")
@@ -59,14 +66,19 @@ class ProfileStore(private val context: Context) {
         val LEGACY_REPEAT_MESSAGE = booleanPreferencesKey("repeat_message")
     }
 
+    private data class DecodedProfileEntry(
+        val state: ParticipantProfileState,
+        val updatedAtMs: Long
+    )
+
     val preferences: Flow<StoredPreferences> = context.profileDataStore.data.map { prefs ->
         val activeLabel = normalizeLabel(prefs[Keys.ACTIVE_PARTICIPANT])
         val ampScale = ProfileValidator.clamp(
             UserProfile(amplitudeScale = prefs[Keys.AMPLITUDE_SCALE] ?: 1.0f)
         ).amplitudeScale
 
-        val parsedMap = decodeParticipantProfiles(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
-        if (parsedMap.isEmpty() && prefs.contains(Keys.LEGACY_SPEED_SCALE)) {
+        val parsedEntries = decodeParticipantEntries(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
+        if (parsedEntries.isEmpty() && prefs.contains(Keys.LEGACY_SPEED_SCALE)) {
             val defaults = ProfileValidator.defaultProfile()
             val clampedLegacy = ProfileValidator.clamp(
                 UserProfile(
@@ -77,25 +89,32 @@ class ProfileStore(private val context: Context) {
                     repeatMessage = prefs[Keys.LEGACY_REPEAT_MESSAGE] ?: defaults.repeatMessage
                 )
             )
-            parsedMap[DEFAULT_PARTICIPANT] = ParticipantProfileState(
-                speedScale = clampedLegacy.speedScale,
-                fieldGapOffset = clampedLegacy.fieldGapOffset,
-                tickDuration = clampedLegacy.tickDuration,
-                repeatMessage = clampedLegacy.repeatMessage,
-                profileVersion = 1
+            parsedEntries[DEFAULT_PARTICIPANT] = DecodedProfileEntry(
+                state = ParticipantProfileState(
+                    speedScale = clampedLegacy.speedScale,
+                    fieldGapOffset = clampedLegacy.fieldGapOffset,
+                    tickDuration = clampedLegacy.tickDuration,
+                    repeatMessage = clampedLegacy.repeatMessage,
+                    profileVersion = 1
+                ),
+                updatedAtMs = 0L
             )
         }
 
         StoredPreferences(
             activeParticipant = activeLabel,
             amplitudeScale = ampScale,
+            deviceSettingsUpdatedAtMs = prefs[Keys.DEVICE_SETTINGS_UPDATED_AT_MS] ?: 0L,
             environment = ProfileValidator.parseEnvironment(prefs[Keys.ENVIRONMENT]),
             forceFullStrength = prefs[Keys.FORCE_FULL_STRENGTH] ?: false,
             hasCompletedCalibration = prefs[Keys.HAS_COMPLETED_CALIBRATION] ?: false,
             hasSeenVibrationHint = prefs[Keys.HAS_SEEN_VIBRATION_HINT] ?: false,
-            participantProfiles = parsedMap
+            participantProfiles = parsedEntries.mapValues { it.value.state },
+            participantUpdatedAtMs = parsedEntries.mapValues { it.value.updatedAtMs }
         )
     }
+
+    suspend fun getPreferencesSnapshot(): StoredPreferences = preferences.first()
 
     suspend fun saveEnvironment(environment: Environment) {
         context.profileDataStore.edit { prefs ->
@@ -109,12 +128,13 @@ class ProfileStore(private val context: Context) {
         }
     }
 
-    suspend fun saveCalibration(amplitudeScale: Float) {
+    suspend fun saveCalibration(amplitudeScale: Float, updatedAtMs: Long = System.currentTimeMillis()) {
         val clamped = ProfileValidator.clamp(
             UserProfile(amplitudeScale = amplitudeScale)
         ).amplitudeScale
         context.profileDataStore.edit { prefs ->
             prefs[Keys.AMPLITUDE_SCALE] = clamped
+            prefs[Keys.DEVICE_SETTINGS_UPDATED_AT_MS] = updatedAtMs
             prefs[Keys.HAS_COMPLETED_CALIBRATION] = true
         }
     }
@@ -136,33 +156,40 @@ class ProfileStore(private val context: Context) {
         label: String,
         updatedProfile: UserProfile,
         newVersion: Int,
-        record: AdaptationRecord
+        record: AdaptationRecord,
+        updatedAtMs: Long = record.timestampMs
     ) {
         val normalized = normalizeLabel(label)
         val clamped = ProfileValidator.clamp(updatedProfile)
         context.profileDataStore.edit { prefs ->
-            val currentMap = decodeParticipantProfiles(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
-            val previousState = currentMap[normalized] ?: ParticipantProfileState()
+            val currentMap = decodeParticipantEntries(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
+            val previousState = currentMap[normalized]?.state ?: ParticipantProfileState()
             val nextHistory = (previousState.adaptationHistory + record).takeLast(MAX_HISTORY_SIZE)
-            currentMap[normalized] = ParticipantProfileState(
-                speedScale = clamped.speedScale,
-                fieldGapOffset = clamped.fieldGapOffset,
-                tickDuration = clamped.tickDuration,
-                repeatMessage = clamped.repeatMessage,
-                profileVersion = newVersion,
-                adaptationHistory = nextHistory
+            currentMap[normalized] = DecodedProfileEntry(
+                state = ParticipantProfileState(
+                    speedScale = clamped.speedScale,
+                    fieldGapOffset = clamped.fieldGapOffset,
+                    tickDuration = clamped.tickDuration,
+                    repeatMessage = clamped.repeatMessage,
+                    profileVersion = newVersion,
+                    adaptationHistory = nextHistory
+                ),
+                updatedAtMs = updatedAtMs
             )
             prefs[Keys.ACTIVE_PARTICIPANT] = normalized
-            prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantProfiles(currentMap)
+            prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantEntries(currentMap)
         }
     }
 
-    suspend fun resetParticipantProfile(label: String) {
+    suspend fun resetParticipantProfile(label: String, updatedAtMs: Long = System.currentTimeMillis()) {
         val normalized = normalizeLabel(label)
         context.profileDataStore.edit { prefs ->
-            val currentMap = decodeParticipantProfiles(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
-            currentMap[normalized] = ParticipantProfileState()
-            prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantProfiles(currentMap)
+            val currentMap = decodeParticipantEntries(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
+            currentMap[normalized] = DecodedProfileEntry(
+                state = ParticipantProfileState(),
+                updatedAtMs = updatedAtMs
+            )
+            prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantEntries(currentMap)
             if (normalized == DEFAULT_PARTICIPANT) {
                 prefs.remove(Keys.LEGACY_SPEED_SCALE)
                 prefs.remove(Keys.LEGACY_FIELD_GAP_OFFSET)
@@ -172,44 +199,78 @@ class ProfileStore(private val context: Context) {
         }
     }
 
-    private fun encodeParticipantProfiles(map: Map<String, ParticipantProfileState>): String {
+    suspend fun applyCloudSyncUpdates(
+        deviceCalibration: DeviceCalibrationSnapshot?,
+        mergedProfiles: Map<String, SyncedParticipantProfile>?
+    ) {
+        if (deviceCalibration == null && mergedProfiles == null) return
+        context.profileDataStore.edit { prefs ->
+            if (deviceCalibration != null) {
+                val clamped = ProfileValidator.clamp(
+                    UserProfile(amplitudeScale = deviceCalibration.amplitudeScale)
+                ).amplitudeScale
+                prefs[Keys.AMPLITUDE_SCALE] = clamped
+                prefs[Keys.DEVICE_SETTINGS_UPDATED_AT_MS] = deviceCalibration.updatedAtMs
+                if (deviceCalibration.hasCompletedCalibration) {
+                    prefs[Keys.HAS_COMPLETED_CALIBRATION] = true
+                }
+            }
+            if (mergedProfiles != null) {
+                val currentMap = decodeParticipantEntries(prefs[Keys.PARTICIPANT_PROFILES_JSON]).toMutableMap()
+                for ((rawLabel, synced) in mergedProfiles) {
+                    val label = normalizeLabel(rawLabel)
+                    currentMap[label] = DecodedProfileEntry(
+                        state = synced.state,
+                        updatedAtMs = synced.updatedAtMs
+                    )
+                }
+                prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantEntries(currentMap)
+            }
+        }
+    }
+
+    private fun encodeParticipantEntries(map: Map<String, DecodedProfileEntry>): String {
         val root = JSONObject()
-        for ((label, state) in map) {
-            root.put(label, participantStateToJson(state))
+        for ((label, entry) in map) {
+            root.put(label, participantEntryToJson(entry))
         }
         return root.toString()
     }
 
-    private fun decodeParticipantProfiles(raw: String?): Map<String, ParticipantProfileState> {
+    private fun decodeParticipantEntries(raw: String?): Map<String, DecodedProfileEntry> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {
             val root = JSONObject(raw)
-            val result = LinkedHashMap<String, ParticipantProfileState>()
+            val result = LinkedHashMap<String, DecodedProfileEntry>()
             val keys = root.keys()
             while (keys.hasNext()) {
                 val label = keys.next()
-                jsonToParticipantState(root.getJSONObject(label))?.let { state ->
-                    result[label] = state
+                jsonToParticipantEntry(root.getJSONObject(label))?.let { entry ->
+                    result[label] = entry
                 }
             }
             result
         }.getOrElse { emptyMap() }
     }
 
-    private fun participantStateToJson(state: ParticipantProfileState): JSONObject = JSONObject().apply {
-        put("speedScale", state.speedScale.toDouble())
-        put("fieldGapOffset", state.fieldGapOffset)
-        put("tickDuration", state.tickDuration)
-        put("repeatMessage", state.repeatMessage)
-        put("profileVersion", state.profileVersion)
-        val historyArray = JSONArray()
-        for (entry in state.adaptationHistory.takeLast(MAX_HISTORY_SIZE)) {
-            historyArray.put(adaptationToJson(entry))
+    private fun participantEntryToJson(entry: DecodedProfileEntry): JSONObject {
+        val state = entry.state
+        return JSONObject().apply {
+            put("speedScale", state.speedScale.toDouble())
+            put("fieldGapOffset", state.fieldGapOffset)
+            put("tickDuration", state.tickDuration)
+            put("repeatMessage", state.repeatMessage)
+            put("profileVersion", state.profileVersion)
+            put("updatedAtMs", entry.updatedAtMs)
+            val historyArray = JSONArray()
+            for (entryRecord in state.adaptationHistory.takeLast(MAX_HISTORY_SIZE)) {
+                historyArray.put(adaptationToJson(entryRecord))
+            }
+            put("adaptations", historyArray)
         }
-        put("adaptations", historyArray)
     }
 
-    private fun jsonToParticipantState(obj: JSONObject): ParticipantProfileState? = runCatching {
+    private fun jsonToParticipantEntry(obj: JSONObject): DecodedProfileEntry? = runCatching {
         val clamped = ProfileValidator.clamp(
             UserProfile(
                 speedScale = obj.optDouble("speedScale", 1.0).toFloat(),
@@ -226,13 +287,17 @@ class ProfileStore(private val context: Context) {
             }
         }.takeLast(MAX_HISTORY_SIZE)
 
-        ParticipantProfileState(
+        val state = ParticipantProfileState(
             speedScale = clamped.speedScale,
             fieldGapOffset = clamped.fieldGapOffset,
             tickDuration = clamped.tickDuration,
             repeatMessage = clamped.repeatMessage,
             profileVersion = obj.optInt("profileVersion", 1).coerceAtLeast(1),
             adaptationHistory = history
+        )
+        DecodedProfileEntry(
+            state = state,
+            updatedAtMs = obj.optLong("updatedAtMs", 0L)
         )
     }.getOrNull()
 
