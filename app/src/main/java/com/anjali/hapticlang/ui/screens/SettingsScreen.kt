@@ -10,23 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,10 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,15 +43,17 @@ import com.anjali.hapticlang.domain.model.Environment
 import com.anjali.hapticlang.domain.profile.ProfileValidator
 import com.anjali.hapticlang.ui.AccountUiState
 import com.anjali.hapticlang.ui.HapticUiState
+import com.anjali.hapticlang.ui.components.AccountAuthForm
 import com.anjali.hapticlang.ui.components.AppCard
+import com.anjali.hapticlang.ui.components.AuthFormMode
+import com.anjali.hapticlang.ui.components.HapticLangLogo
 import com.anjali.hapticlang.ui.components.NestedCard
 import com.anjali.hapticlang.ui.components.PillChip
 import com.anjali.hapticlang.ui.components.PrimaryLimeButton
 import com.anjali.hapticlang.ui.components.SecondaryDarkButton
 import com.anjali.hapticlang.ui.components.hapticSwitchColors
-import com.anjali.hapticlang.ui.theme.HapticCardBase
-import com.anjali.hapticlang.ui.theme.HapticChipUnselectedBorder
 import com.anjali.hapticlang.ui.theme.HapticError
+import com.anjali.hapticlang.ui.theme.HapticInactiveTrack
 import com.anjali.hapticlang.ui.theme.HapticLime
 import com.anjali.hapticlang.ui.theme.HapticNestedSurface
 import com.anjali.hapticlang.ui.theme.HapticPillDark
@@ -75,16 +63,9 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-private enum class AuthFormMode {
-    NONE,
-    SIGN_IN,
-    CREATE_ACCOUNT
-}
-
 /**
- * Settings & onboarding calibration screen: optional account & cloud sync, device calibration,
- * capability tier, environment mode, force-full-strength toggle, active participant profile,
- * adaptation history, reset, and About.
+ * Settings & onboarding calibration screen: first-launch banner (AMPLITUDE tier only),
+ * Device, Environment, Calibration, Profile, Adaptation History, About, and Account (last).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -113,8 +94,10 @@ fun SettingsScreen(
         draftScale = uiState.profile.amplitudeScale
     }
 
-    val canControlAmplitude = uiState.detectedTier == CapabilityTier.AMPLITUDE ||
-        uiState.detectedTier == CapabilityTier.PRIMITIVES
+    val canControlAmplitude = (
+        uiState.detectedTier == CapabilityTier.AMPLITUDE ||
+            uiState.detectedTier == CapabilityTier.PRIMITIVES
+        )
 
     val previewAmplitude = ProfileValidator.effectiveAmplitude(
         amplitudeScale = draftScale,
@@ -132,136 +115,71 @@ fun SettingsScreen(
     ) {
         Text(
             text = "Settings & Calibration",
-            style = MaterialTheme.typography.headlineSmall
+            style = MaterialTheme.typography.headlineSmall,
+            color = HapticWhite
         )
 
-        if (!uiState.hasCompletedCalibration) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
-            ) {
-                Text(
-                    text = "First launch: test and save your vibration strength below before using Composer.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
+        if (uiState.detectedTier == CapabilityTier.AMPLITUDE && !uiState.hasCompletedCalibration) {
+            AppCard(title = "First launch") {
+                NestedCard {
+                    Text(
+                        text = "First launch: test and save your vibration strength below before using Composer.",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = HapticWhite
+                    )
+                }
             }
         }
 
-        AccountCard(
-            accountState = accountState,
-            onSignIn = onSignIn,
-            onSignUp = onSignUp,
-            onSendPasswordReset = onSendPasswordReset,
-            onSignOut = onSignOut,
-            onSyncNow = onSyncNow,
-            onDeleteCloudData = onDeleteCloudData,
-            onClearAccountMessages = onClearAccountMessages
-        )
-
-        // Shared device calibration section
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Amplitude Calibration (Device-wide)",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Scale: ${"%.2f".format(draftScale)}x (effective amplitude $previewAmplitude / 255)",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Slider(
-                    value = draftScale,
-                    onValueChange = {
-                        draftScale = it
-                        savedFeedback = false
-                    },
-                    enabled = canControlAmplitude,
-                    valueRange = HapticTimings.MIN_AMPLITUDE_SCALE..HapticTimings.MAX_AMPLITUDE_SCALE
-                )
-                if (!canControlAmplitude) {
-                    Text(
-                        text = "This phone does not report vibration strength control, so HapticLang runs in on/off mode. Message meaning never depends on strength.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        // 1. Device
+        AppCard(title = "Device") {
+            NestedCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = { onTestCalibration(draftScale) },
-                        enabled = uiState.detectedTier != CapabilityTier.NONE,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Test")
-                    }
-                    Button(
-                        onClick = {
-                            onSaveCalibration(draftScale)
-                            savedFeedback = true
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Save")
-                    }
-                }
-                if (savedFeedback) {
                     Text(
-                        text = "Calibration saved.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "Detected capability tier",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HapticWhite,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    PillChip(
+                        text = uiState.detectedTier.name,
+                        showDot = true,
+                        dotColor = if (uiState.detectedTier == CapabilityTier.NONE) {
+                            HapticSecondaryText
+                        } else {
+                            HapticLime
+                        }
                     )
                 }
             }
-        }
 
-        // Hardware & Environment card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Detected Capability Tier: ${uiState.detectedTier.name}",
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                Text(text = "Environment", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Environment.entries.forEach { env ->
-                        PillChip(
-                            text = env.name,
-                            selected = env == uiState.environment,
-                            onClick = { onSelectEnvironment(env) }
-                        )
-                    }
-                }
-
+            NestedCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = "Force full-strength mode",
-                            style = MaterialTheme.typography.bodyLarge
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HapticWhite
                         )
                         Text(
                             text = "Simulates a phone without amplitude control (amplitude 255).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = HapticSecondaryText
                         )
                     }
                     Switch(
@@ -273,96 +191,215 @@ fun SettingsScreen(
             }
         }
 
-        // Active participant profile + Reset
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        // 2. Environment
+        AppCard(title = "Environment") {
+            Text(
+                text = "Listening context",
+                fontSize = 13.sp,
+                color = HapticSecondaryText
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Participant Profile: ${uiState.activeParticipant} (v${uiState.profileVersion})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                if (uiState.knownParticipants.size > 1) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        uiState.knownParticipants.forEach { label ->
-                            PillChip(
-                                text = label,
-                                selected = label == uiState.activeParticipant,
-                                onClick = { onSelectParticipant(label) }
-                            )
-                        }
-                    }
-                }
-
-                Text("speedScale: ${"%.2f".format(uiState.profile.speedScale)}x")
-                Text("fieldGapOffset: +${uiState.profile.fieldGapOffset} ms")
-                Text("tickDuration: ${uiState.profile.tickDuration} ms")
-                Text("repeatMessage: ${uiState.profile.repeatMessage}")
-                Text(
-                    text = "amplitudeScale (shared device): ${"%.2f".format(uiState.profile.amplitudeScale)}x",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(
-                    onClick = onResetParticipantProfile,
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                ) {
-                    Text("Reset this participant's profile")
+                Environment.entries.forEach { env ->
+                    PillChip(
+                        text = env.name,
+                        selected = env == uiState.environment,
+                        onClick = { onSelectEnvironment(env) }
+                    )
                 }
             }
         }
 
-        // Last 10 adaptations for active participant
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        // 3. Calibration
+        AppCard(title = "Calibration") {
+            NestedCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Amplitude calibration (device-wide)",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = HapticWhite
+                    )
+                    Text(
+                        text = "Scale: ${"%.2f".format(draftScale)}x (effective amplitude $previewAmplitude / 255)",
+                        fontSize = 13.sp,
+                        color = HapticSecondaryText
+                    )
+                    Slider(
+                        value = draftScale,
+                        onValueChange = {
+                            draftScale = it
+                            savedFeedback = false
+                        },
+                        enabled = canControlAmplitude,
+                        valueRange = HapticTimings.MIN_AMPLITUDE_SCALE..HapticTimings.MAX_AMPLITUDE_SCALE,
+                        colors = SliderDefaults.colors(
+                            thumbColor = HapticLime,
+                            activeTrackColor = HapticLime,
+                            inactiveTrackColor = HapticInactiveTrack,
+                            disabledThumbColor = HapticSecondaryText,
+                            disabledActiveTrackColor = HapticInactiveTrack,
+                            disabledInactiveTrackColor = HapticInactiveTrack.copy(alpha = 0.5f)
+                        )
+                    )
+                    if (!canControlAmplitude) {
+                        Text(
+                            text = "This phone does not report vibration strength control, so HapticLang runs in on/off mode. Message meaning never depends on strength.",
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = HapticSecondaryText
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Adaptation History (Last 10)",
-                    style = MaterialTheme.typography.titleMedium
+                SecondaryDarkButton(
+                    text = "Test",
+                    onClick = { onTestCalibration(draftScale) },
+                    enabled = uiState.detectedTier != CapabilityTier.NONE,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
                 )
-                if (uiState.adaptationHistory.isEmpty()) {
+                PrimaryLimeButton(
+                    text = "Save",
+                    onClick = {
+                        onSaveCalibration(draftScale)
+                        savedFeedback = true
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (savedFeedback) {
+                Text(
+                    text = "Calibration saved.",
+                    fontSize = 13.sp,
+                    color = HapticLime
+                )
+            }
+        }
+
+        // 4. Profile
+        AppCard(title = "Profile") {
+            NestedCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = uiState.activeParticipant,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HapticWhite
+                    )
+                    PillChip(
+                        text = "v${uiState.profileVersion}",
+                        showDot = true,
+                        dotColor = HapticLime
+                    )
+                }
+            }
+
+            if (uiState.knownParticipants.size > 1) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    uiState.knownParticipants.forEach { label ->
+                        PillChip(
+                            text = label,
+                            selected = label == uiState.activeParticipant,
+                            onClick = { onSelectParticipant(label) }
+                        )
+                    }
+                }
+            }
+
+            NestedCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProfileParamRow(
+                        label = "speedScale",
+                        value = "${"%.2f".format(uiState.profile.speedScale)}x"
+                    )
+                    ProfileParamRow(
+                        label = "fieldGapOffset",
+                        value = "+${uiState.profile.fieldGapOffset} ms"
+                    )
+                    ProfileParamRow(
+                        label = "tickDuration",
+                        value = "${uiState.profile.tickDuration} ms"
+                    )
+                    ProfileParamRow(
+                        label = "repeatMessage",
+                        value = "${uiState.profile.repeatMessage}"
+                    )
+                    ProfileParamRow(
+                        label = "amplitudeScale (shared device)",
+                        value = "${"%.2f".format(uiState.profile.amplitudeScale)}x"
+                    )
+                }
+            }
+
+            DestructiveOutlineButton(
+                text = "Reset this participant's profile",
+                onClick = onResetParticipantProfile,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // 5. Adaptation History
+        AppCard(title = "Adaptation History (Last 10)") {
+            if (uiState.adaptationHistory.isEmpty()) {
+                NestedCard {
                     Text(
                         text = "No completed quiz rounds for ${uiState.activeParticipant} yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = HapticSecondaryText
                     )
-                } else {
-                    val recentFirst = uiState.adaptationHistory.asReversed()
-                    recentFirst.forEachIndexed { idx, entry ->
-                        if (idx > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                }
+            } else {
+                val recentFirst = uiState.adaptationHistory.asReversed()
+                recentFirst.forEach { entry ->
+                    NestedCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "${entry.roundType.label} -> Profile v${entry.resultingVersion}",
-                                style = MaterialTheme.typography.titleSmall
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HapticWhite
                             )
                             Text(
                                 text = "Accuracies: Urg ${(entry.urgencyAccuracy * 100).roundToInt()}%, " +
                                     "Dir ${(entry.directionAccuracy * 100).roundToInt()}%, " +
                                     "Dist ${(entry.distanceAccuracy * 100).roundToInt()}%, " +
                                     "Conf ${(entry.confirmAccuracy * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                color = HapticSecondaryText
                             )
                             if (entry.reasons.isEmpty()) {
                                 Text(
                                     text = "No changes needed",
-                                    style = MaterialTheme.typography.bodySmall
+                                    fontSize = 12.sp,
+                                    color = HapticWhite
                                 )
                             } else {
                                 entry.reasons.forEach { reason ->
                                     Text(
                                         text = "• $reason",
-                                        style = MaterialTheme.typography.bodySmall
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = HapticWhite
                                     )
                                 }
                             }
@@ -372,7 +409,77 @@ fun SettingsScreen(
             }
         }
 
+        // 6. About
         AboutCard()
+
+        // 7. Account (last)
+        AccountCard(
+            accountState = accountState,
+            onSignIn = onSignIn,
+            onSignUp = onSignUp,
+            onSendPasswordReset = onSendPasswordReset,
+            onSignOut = onSignOut,
+            onSyncNow = onSyncNow,
+            onDeleteCloudData = onDeleteCloudData,
+            onClearAccountMessages = onClearAccountMessages
+        )
+    }
+}
+
+@Composable
+private fun ProfileParamRow(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            color = HapticSecondaryText
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = HapticWhite
+        )
+    }
+}
+
+@Composable
+private fun DestructiveOutlineButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = CircleShape,
+        color = HapticPillDark,
+        contentColor = HapticError,
+        border = BorderStroke(1.dp, HapticError.copy(alpha = 0.50f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = HapticError,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -390,7 +497,6 @@ private fun AccountCard(
     var formMode by rememberSaveable { mutableStateOf(AuthFormMode.NONE) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    var showPassword by rememberSaveable { mutableStateOf(false) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     var confirmDeleteCloud by rememberSaveable { mutableStateOf(false) }
 
@@ -439,210 +545,39 @@ private fun AccountCard(
                             onClearAccountMessages()
                             formMode = AuthFormMode.CREATE_ACCOUNT
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
                     )
                 }
             } else {
-                NestedCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PillChip(
-                                text = "Sign in",
-                                selected = formMode == AuthFormMode.SIGN_IN,
-                                onClick = {
-                                    onClearAccountMessages()
-                                    formMode = AuthFormMode.SIGN_IN
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            PillChip(
-                                text = "Create account",
-                                selected = formMode == AuthFormMode.CREATE_ACCOUNT,
-                                onClick = {
-                                    onClearAccountMessages()
-                                    formMode = AuthFormMode.CREATE_ACCOUNT
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
+                AccountAuthForm(
+                    mode = formMode,
+                    email = email,
+                    password = password,
+                    accountState = accountState,
+                    onEmailChange = { email = it },
+                    onPasswordChange = { password = it },
+                    onModeChange = { formMode = it },
+                    onSubmitSignIn = {
+                        onSignIn(email, password) {
+                            formMode = AuthFormMode.NONE
+                            password = ""
                         }
-
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = HapticLime,
-                            unfocusedBorderColor = HapticChipUnselectedBorder,
-                            focusedTextColor = HapticWhite,
-                            unfocusedTextColor = HapticWhite,
-                            focusedLabelColor = HapticLime,
-                            unfocusedLabelColor = HapticSecondaryText,
-                            cursorColor = HapticLime,
-                            focusedContainerColor = HapticCardBase,
-                            unfocusedContainerColor = HapticCardBase
-                        )
-
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = {
-                                email = it
-                                if (accountState.authError != null || accountState.authNotice != null) {
-                                    onClearAccountMessages()
-                                }
-                            },
-                            label = { Text("Email", fontSize = 13.sp) },
-                            singleLine = true,
-                            enabled = !accountState.isAuthBusy,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                if (accountState.authError != null || accountState.authNotice != null) {
-                                    onClearAccountMessages()
-                                }
-                            },
-                            label = { Text("Password", fontSize = 13.sp) },
-                            singleLine = true,
-                            enabled = !accountState.isAuthBusy,
-                            visualTransformation = if (showPassword) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            trailingIcon = {
-                                TextButton(
-                                    onClick = { showPassword = !showPassword },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text(
-                                        text = if (showPassword) "Hide" else "Show",
-                                        fontSize = 12.sp,
-                                        color = HapticLime
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (formMode == AuthFormMode.CREATE_ACCOUNT) {
-                            Text(
-                                text = "Only your email, quiz results and settings are stored in your private cloud space. Participant labels such as P1 are not real names.",
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = HapticSecondaryText
-                            )
+                    },
+                    onSubmitSignUp = {
+                        onSignUp(email, password) {
+                            formMode = AuthFormMode.NONE
+                            password = ""
                         }
-
-                        if (accountState.authError != null) {
-                            Text(
-                                text = accountState.authError,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = HapticError
-                            )
-                        }
-                        if (accountState.authNotice != null) {
-                            Text(
-                                text = accountState.authNotice,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = HapticLime
-                            )
-                        }
-
-                        if (accountState.isAuthBusy) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = HapticLime
-                                )
-                                Text(
-                                    text = if (formMode == AuthFormMode.SIGN_IN) {
-                                        "Signing in..."
-                                    } else {
-                                        "Creating account..."
-                                    },
-                                    fontSize = 13.sp,
-                                    color = HapticWhite
-                                )
-                            }
-                        }
-
-                        PrimaryLimeButton(
-                            text = if (formMode == AuthFormMode.SIGN_IN) "Sign in" else "Create account",
-                            enabled = !accountState.isAuthBusy,
-                            onClick = {
-                                if (formMode == AuthFormMode.SIGN_IN) {
-                                    onSignIn(email, password) {
-                                        formMode = AuthFormMode.NONE
-                                        password = ""
-                                    }
-                                } else {
-                                    onSignUp(email, password) {
-                                        formMode = AuthFormMode.NONE
-                                        password = ""
-                                    }
-                                }
-                            }
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (formMode == AuthFormMode.SIGN_IN) {
-                                TextButton(
-                                    onClick = { onSendPasswordReset(email) },
-                                    enabled = !accountState.isAuthBusy,
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text(
-                                        text = "Forgot password",
-                                        fontSize = 13.sp,
-                                        color = HapticLime
-                                    )
-                                }
-                            } else {
-                                Text(text = "", fontSize = 12.sp)
-                            }
-
-                            TextButton(
-                                onClick = {
-                                    onClearAccountMessages()
-                                    formMode = AuthFormMode.NONE
-                                    password = ""
-                                },
-                                enabled = !accountState.isAuthBusy,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text(
-                                    text = "Cancel",
-                                    fontSize = 13.sp,
-                                    color = HapticSecondaryText
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    onSendPasswordReset = { onSendPasswordReset(email) },
+                    onCancel = {
+                        formMode = AuthFormMode.NONE
+                        password = ""
+                    },
+                    onClearMessages = onClearAccountMessages
+                )
             }
         } else {
             val (statusLabel, dotColor) = when (accountState.syncState) {
@@ -738,32 +673,12 @@ private fun AccountCard(
                     onClick = { confirmSignOut = true },
                     modifier = Modifier.weight(1f)
                 )
-                Surface(
-                    onClick = { confirmDeleteCloud = true },
+                DestructiveOutlineButton(
+                    text = if (accountState.isDeletingCloudData) "Deleting..." else "Delete cloud data",
                     enabled = !isBusy,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                    shape = CircleShape,
-                    color = HapticPillDark,
-                    contentColor = HapticError,
-                    border = BorderStroke(1.dp, HapticError.copy(alpha = 0.50f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = if (accountState.isDeletingCloudData) "Deleting..." else "Delete cloud data",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = HapticError,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                    onClick = { confirmDeleteCloud = true },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -843,28 +758,36 @@ private fun AboutCard() {
         }.getOrNull().orEmpty().ifEmpty { "1.0" }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "About",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = "HapticLang v$versionName",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Text(
-                text = "HapticLang is a machine-readable tactile communication layer for Android that encodes urgency, direction, distance, and confirmation into 72 distinct vibration patterns over a 2-byte wire format, locally calibrated to your phone hardware, environment, and personal learning profile.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "GitHub repository: Anjalijais7/hapticLang",
-                style = MaterialTheme.typography.bodySmall
-            )
+    AppCard(title = "About") {
+        NestedCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HapticLangLogo(
+                        size = 44.dp,
+                        cornerRadius = 11.dp
+                    )
+                    Text(
+                        text = "HapticLang v$versionName",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HapticWhite
+                    )
+                }
+                Text(
+                    text = "HapticLang is a machine-readable tactile communication layer for Android that encodes urgency, direction, distance, and confirmation into 72 distinct vibration patterns over a 2-byte wire format, locally calibrated to your phone hardware, environment, and personal learning profile.",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = HapticSecondaryText
+                )
+                Text(
+                    text = "GitHub repository: Anjalijais7/hapticLang",
+                    fontSize = 12.sp,
+                    color = HapticWhite
+                )
+            }
         }
     }
 }

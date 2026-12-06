@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" width="120" alt="HapticLang logo" />
+</p>
+
 # HapticLang: A Universal Haptic Communication Layer
 
 > SNH-AD-02 submission. A machine-readable tactile language for Android that turns structured information into adaptive vibration patterns.

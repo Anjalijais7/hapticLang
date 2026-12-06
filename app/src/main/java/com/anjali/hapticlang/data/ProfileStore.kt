@@ -33,6 +33,8 @@ data class StoredPreferences(
     val forceFullStrength: Boolean = false,
     val hasCompletedCalibration: Boolean = false,
     val hasSeenVibrationHint: Boolean = false,
+    val hasSeenWelcome: Boolean = false,
+    val welcomeChoice: WelcomeChoice = WelcomeChoice.NONE,
     val participantProfiles: Map<String, ParticipantProfileState> = emptyMap(),
     val participantUpdatedAtMs: Map<String, Long> = emptyMap()
 ) {
@@ -56,6 +58,8 @@ class ProfileStore(private val context: Context) {
         val FORCE_FULL_STRENGTH = booleanPreferencesKey("force_full_strength")
         val HAS_COMPLETED_CALIBRATION = booleanPreferencesKey("has_completed_calibration")
         val HAS_SEEN_VIBRATION_HINT = booleanPreferencesKey("has_seen_vibration_hint")
+        val HAS_SEEN_WELCOME = booleanPreferencesKey("has_seen_welcome")
+        val WELCOME_CHOICE = stringPreferencesKey("welcome_choice")
         val ACTIVE_PARTICIPANT = stringPreferencesKey("active_participant")
         val PARTICIPANT_PROFILES_JSON = stringPreferencesKey("participant_profiles_json")
 
@@ -109,6 +113,8 @@ class ProfileStore(private val context: Context) {
             forceFullStrength = prefs[Keys.FORCE_FULL_STRENGTH] ?: false,
             hasCompletedCalibration = prefs[Keys.HAS_COMPLETED_CALIBRATION] ?: false,
             hasSeenVibrationHint = prefs[Keys.HAS_SEEN_VIBRATION_HINT] ?: false,
+            hasSeenWelcome = prefs[Keys.HAS_SEEN_WELCOME] ?: false,
+            welcomeChoice = WelcomeChoice.fromStorage(prefs[Keys.WELCOME_CHOICE]),
             participantProfiles = parsedEntries.mapValues { it.value.state },
             participantUpdatedAtMs = parsedEntries.mapValues { it.value.updatedAtMs }
         )
@@ -142,6 +148,13 @@ class ProfileStore(private val context: Context) {
     suspend fun dismissVibrationHint() {
         context.profileDataStore.edit { prefs ->
             prefs[Keys.HAS_SEEN_VIBRATION_HINT] = true
+        }
+    }
+
+    suspend fun saveWelcomeChoice(choice: WelcomeChoice) {
+        context.profileDataStore.edit { prefs ->
+            prefs[Keys.HAS_SEEN_WELCOME] = true
+            prefs[Keys.WELCOME_CHOICE] = choice.name
         }
     }
 

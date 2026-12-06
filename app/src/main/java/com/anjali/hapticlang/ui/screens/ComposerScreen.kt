@@ -60,10 +60,7 @@ fun ComposerScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        AppCard(
-            title = "Composer",
-            showMoreIcon = true
-        ) {
+        AppCard(title = "Composer") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -98,10 +95,7 @@ fun ComposerScreen(
             )
         }
 
-        AppCard(
-            title = "Message Fields",
-            showMoreIcon = true
-        ) {
+        AppCard(title = "Message Fields") {
             EnumSelector(
                 label = "Urgency",
                 options = Urgency.entries,
@@ -131,10 +125,7 @@ fun ComposerScreen(
             )
         }
 
-        AppCard(
-            title = "Environment",
-            showMoreIcon = true
-        ) {
+        AppCard(title = "Environment") {
             EnumSelector(
                 label = "Listening context",
                 options = Environment.entries,

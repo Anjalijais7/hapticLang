@@ -36,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.anjali.hapticlang.domain.model.Confirm
 import com.anjali.hapticlang.domain.model.Direction
 import com.anjali.hapticlang.domain.model.Distance
@@ -81,14 +83,17 @@ import com.anjali.hapticlang.domain.quiz.ResultsAnalyzer
 import com.anjali.hapticlang.domain.quiz.StudyResults
 import com.anjali.hapticlang.ui.components.AppCard
 import com.anjali.hapticlang.ui.components.AreaLineChart
+import com.anjali.hapticlang.ui.components.ChartInfoButton
 import com.anjali.hapticlang.ui.components.DropdownPill
 import com.anjali.hapticlang.ui.components.ListRow
 import com.anjali.hapticlang.ui.components.NestedCard
 import com.anjali.hapticlang.ui.components.PillChip
+import com.anjali.hapticlang.ui.components.PrimaryLimeButton
 import com.anjali.hapticlang.ui.components.RingGauge
-import com.anjali.hapticlang.ui.components.ThreeDotsIcon
+import com.anjali.hapticlang.ui.results.ChartInsights
 import com.anjali.hapticlang.ui.theme.HapticBorder
 import com.anjali.hapticlang.ui.theme.HapticCardBase
+import com.anjali.hapticlang.ui.theme.HapticCardGradientBottom
 import com.anjali.hapticlang.ui.theme.HapticCardGradientTop
 import com.anjali.hapticlang.ui.theme.HapticError
 import com.anjali.hapticlang.ui.theme.HapticInactiveTrack
@@ -97,7 +102,6 @@ import com.anjali.hapticlang.ui.theme.HapticLimeBright
 import com.anjali.hapticlang.ui.theme.HapticLimeDeep
 import com.anjali.hapticlang.ui.theme.HapticNearBlack
 import com.anjali.hapticlang.ui.theme.HapticNestedSurface
-import com.anjali.hapticlang.ui.theme.HapticPillDark
 import com.anjali.hapticlang.ui.theme.HapticSecondaryText
 import com.anjali.hapticlang.ui.theme.HapticWhite
 import kotlinx.coroutines.launch
@@ -115,6 +119,13 @@ private data class RankedConfusionPair(
     val expectedLabel: String,
     val actualLabel: String,
     val count: Int
+)
+
+private data class ChartExplanation(
+    val title: String,
+    val whatItShows: String,
+    val howToReadIt: String,
+    val whatYourDataSays: String
 )
 
 /**
@@ -158,6 +169,14 @@ fun ResultsScreen(
 
     val confusionPagerState = rememberPagerState(pageCount = { 4 })
     val scope = rememberCoroutineScope()
+    var activeChartInfo by remember { mutableStateOf<ChartExplanation?>(null) }
+
+    activeChartInfo?.let { info ->
+        ChartInfoDialog(
+            info = info,
+            onDismiss = { activeChartInfo = null }
+        )
+    }
 
     if (showClearConfirmDialog) {
         AlertDialog(
@@ -207,10 +226,7 @@ fun ResultsScreen(
         )
 
         if (results.totalTrials == 0) {
-            AppCard(
-                title = "No study results yet",
-                showMoreIcon = true
-            ) {
+            AppCard(title = "No study results yet") {
                 Text(
                     text = "Complete a PRE-training or POST-training round in the Quiz tab to see overall recognition, field accuracy, and confusion heat maps.",
                     fontSize = 14.sp,
@@ -227,31 +243,74 @@ fun ResultsScreen(
             // 2. Hero card
             OverallRecognitionHeroCard(
                 results = results,
-                animProgress = animProgress
+                animProgress = animProgress,
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "Overall recognition",
+                        whatItShows = "Your full-message accuracy after training compared with before training, along with the 1.4% random chance baseline across all 72 messages.",
+                        howToReadIt = "The large number shows POST-training full-message accuracy, and the top badge shows the point change from PRE to POST. A trend line appears on the right once at least two participants have POST rounds.",
+                        whatYourDataSays = ChartInsights.overallRecognition(results)
+                    )
+                }
             )
 
             // 3. Accuracy by field card
             AccuracyByFieldCard(
                 results = results,
-                animProgress = animProgress
+                animProgress = animProgress,
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "Accuracy by field",
+                        whatItShows = "Before-and-after recognition accuracy for each of the four message fields: Urgency, Direction, Distance, and Confirm.",
+                        howToReadIt = "Grey bars show PRE scores, lime bars show POST scores, the dashed line marks the 80% target, and each hollow diamond marks random chance. Tap any column to inspect its exact PRE and POST percentages.",
+                        whatYourDataSays = ChartInsights.accuracyByField(results)
+                    )
+                }
             )
 
             // 4. Per-field accuracy 2x2 RingGauges
             PerFieldAccuracyCard(
                 results = results,
-                animProgress = animProgress
+                animProgress = animProgress,
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "Per-field accuracy",
+                        whatItShows = "POST-training accuracy for each individual field—Urgency, Direction, Distance, and Confirm.",
+                        howToReadIt = "Each ring fills clockwise toward 100% with the exact percentage inside and correct/total trials below. A lime dot means the field reached the 80% target; a grey dot means it is still below 80%.",
+                        whatYourDataSays = ChartInsights.perFieldAccuracy(results)
+                    )
+                }
             )
 
             // 5. By participant card
             ByParticipantCard(
                 rows = results.participantRows,
-                animProgress = animProgress
+                animProgress = animProgress,
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "By participant",
+                        whatItShows = "Each participant's full-message accuracy before training (PRE) and after training (POST).",
+                        howToReadIt = "With two or more participants, grey and lime curves compare PRE vs POST across people. With one participant, paired bars compare that person's PRE and POST full-message scores.",
+                        whatYourDataSays = ChartInsights.byParticipant(results.participantRows)
+                    )
+                }
             )
 
             // 6. What got mixed up card (heat-map pager)
             WhatGotMixedUpCard(
                 results = results,
-                pagerState = confusionPagerState
+                pagerState = confusionPagerState,
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "What got mixed up",
+                        whatItShows = "A confusion matrix for each message field showing how often each played value was recognized correctly or mistaken for another choice.",
+                        howToReadIt = "Rows show what was played and columns show what the person chose. Bright outlined cells along the diagonal are correct answers; highlighted off-diagonal cells show mix-ups.",
+                        whatYourDataSays = ChartInsights.whatGotMixedUp(
+                            results = results,
+                            fieldIndex = confusionPagerState.currentPage
+                        )
+                    )
+                }
             )
 
             // 7. Most confused pairs & Participants lists
@@ -259,6 +318,14 @@ fun ResultsScreen(
                 results = results,
                 onSelectFieldPage = { fieldIndex ->
                     scope.launch { confusionPagerState.animateScrollToPage(fieldIndex) }
+                },
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "Most confused pairs",
+                        whatItShows = "The top off-diagonal mix-ups ranked across all four message fields.",
+                        howToReadIt = "Each row reads as Played → Chosen, along with the field and mistake count. Tap any row to jump straight to that field's confusion matrix above.",
+                        whatYourDataSays = ChartInsights.mostConfusedPairs(results)
+                    )
                 }
             )
 
@@ -267,6 +334,17 @@ fun ResultsScreen(
                 selectedParticipant = selectedParticipant,
                 onToggleParticipant = { participant ->
                     selectedParticipant = if (selectedParticipant == participant) null else participant
+                },
+                onShowInfo = {
+                    activeChartInfo = ChartExplanation(
+                        title = "Participants",
+                        whatItShows = "A summary list of every participant in the current view with their PRE and POST full-message scores and total study trials.",
+                        howToReadIt = "Each row shows PRE to POST full-message accuracy and trial count, with the point change on the right. Tap a participant to filter all charts to that person, or tap again to clear.",
+                        whatYourDataSays = ChartInsights.participantsList(
+                            rows = results.participantRows,
+                            selectedParticipant = selectedParticipant
+                        )
+                    )
                 }
             )
         }
@@ -418,7 +496,8 @@ private fun ResultsFiltersRow(
 @Composable
 private fun OverallRecognitionHeroCard(
     results: StudyResults,
-    animProgress: Float
+    animProgress: Float,
+    onShowInfo: () -> Unit
 ) {
     val pre = results.preSummary.fullMessage
     val post = results.postSummary.fullMessage
@@ -436,11 +515,7 @@ private fun OverallRecognitionHeroCard(
     val chipDotColor = if (deltaPts != null && deltaPts < 0) HapticError else HapticLime
 
     val postPoints = results.participantRows.mapNotNull { it.postFullAccuracy?.toFloat() }
-    val sparkPoints = when {
-        postPoints.size >= 2 -> postPoints
-        postPoints.size == 1 -> listOf(postPoints[0], postPoints[0])
-        else -> emptyList()
-    }
+    val showSparkline = postPoints.size >= 2
 
     AppCard {
         Row(
@@ -453,7 +528,7 @@ private fun OverallRecognitionHeroCard(
                 showDot = true,
                 dotColor = chipDotColor
             )
-            ThreeDotsIcon()
+            ChartInfoButton(onClick = onShowInfo)
         }
 
         Row(
@@ -464,7 +539,7 @@ private fun OverallRecognitionHeroCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp),
+                    .padding(end = if (showSparkline) 12.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
@@ -491,25 +566,19 @@ private fun OverallRecognitionHeroCard(
                 )
             }
 
-            Column(
-                modifier = Modifier.width(120.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (sparkPoints.isNotEmpty()) {
+            if (showSparkline) {
+                Column(
+                    modifier = Modifier.width(120.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     AreaLineChart(
-                        points = sparkPoints,
+                        points = postPoints,
                         height = 56.dp,
                         progress = animProgress
                     )
                     Text(
                         text = "POST trend",
-                        fontSize = 12.sp,
-                        color = HapticSecondaryText
-                    )
-                } else {
-                    Text(
-                        text = "No POST data",
                         fontSize = 12.sp,
                         color = HapticSecondaryText
                     )
@@ -523,7 +592,8 @@ private fun OverallRecognitionHeroCard(
 @Composable
 private fun AccuracyByFieldCard(
     results: StudyResults,
-    animProgress: Float
+    animProgress: Float,
+    onShowInfo: () -> Unit
 ) {
     val entries = remember(results) {
         listOf(
@@ -552,7 +622,7 @@ private fun AccuracyByFieldCard(
 
     AppCard(
         title = "Accuracy by field",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -816,7 +886,8 @@ private fun LegendItem(
 @Composable
 private fun PerFieldAccuracyCard(
     results: StudyResults,
-    animProgress: Float
+    animProgress: Float,
+    onShowInfo: () -> Unit
 ) {
     val post = results.postSummary
     val items = listOf(
@@ -828,7 +899,7 @@ private fun PerFieldAccuracyCard(
 
     AppCard(
         title = "Per-field accuracy",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(
@@ -882,7 +953,8 @@ private fun PerFieldAccuracyCard(
 @Composable
 private fun ByParticipantCard(
     rows: List<ParticipantRow>,
-    animProgress: Float
+    animProgress: Float,
+    onShowInfo: () -> Unit
 ) {
     val textMeasurer = rememberTextMeasurer()
     val axisStyle = TextStyle(color = HapticSecondaryText, fontSize = 12.sp)
@@ -891,7 +963,7 @@ private fun ByParticipantCard(
 
     AppCard(
         title = "By participant",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             LegendItem(label = "PRE full-msg") {
@@ -1145,7 +1217,8 @@ private fun smoothPath(points: List<Offset>): Path = Path().apply {
 @Composable
 private fun WhatGotMixedUpCard(
     results: StudyResults,
-    pagerState: PagerState
+    pagerState: PagerState,
+    onShowInfo: () -> Unit
 ) {
     val combined = results.combinedSummary
     val fieldNames = listOf("Urgency", "Direction", "Distance", "Confirm")
@@ -1153,7 +1226,7 @@ private fun WhatGotMixedUpCard(
 
     AppCard(
         title = "What got mixed up",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         Row(
             modifier = Modifier
@@ -1304,7 +1377,8 @@ private fun <T : Enum<T>> ConfusionHeatmapPage(
 @Composable
 private fun MostConfusedPairsCard(
     results: StudyResults,
-    onSelectFieldPage: (Int) -> Unit
+    onSelectFieldPage: (Int) -> Unit,
+    onShowInfo: () -> Unit
 ) {
     val topPairs = remember(results) {
         buildList {
@@ -1319,7 +1393,7 @@ private fun MostConfusedPairsCard(
 
     AppCard(
         title = "Most confused pairs",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         if (topPairs.isEmpty()) {
             ListRow(
@@ -1344,11 +1418,12 @@ private fun MostConfusedPairsCard(
 private fun ParticipantsListCard(
     rows: List<ParticipantRow>,
     selectedParticipant: String?,
-    onToggleParticipant: (String) -> Unit
+    onToggleParticipant: (String) -> Unit,
+    onShowInfo: () -> Unit
 ) {
     AppCard(
         title = "Participants",
-        showMoreIcon = true
+        headerAction = { ChartInfoButton(onClick = onShowInfo) }
     ) {
         rows.forEach { row ->
             val prePct = row.preFullAccuracy?.let { "${(it * 100).roundToInt()}%" } ?: "—"
@@ -1367,6 +1442,99 @@ private fun ParticipantsListCard(
                 trailingText = delta ?: postPct,
                 onClick = { onToggleParticipant(row.participant) }
             )
+        }
+    }
+}
+
+@Composable
+private fun ChartInfoDialog(
+    info: ChartExplanation,
+    onDismiss: () -> Unit
+) {
+    val dialogShape = RoundedCornerShape(28.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, HapticBorder, dialogShape),
+            shape = dialogShape,
+            color = HapticCardGradientTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(HapticCardGradientTop, HapticCardGradientBottom)
+                        )
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = info.title,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HapticWhite
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "WHAT IT SHOWS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = HapticLime
+                    )
+                    Text(
+                        text = info.whatItShows,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = HapticWhite
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "HOW TO READ IT",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = HapticLime
+                    )
+                    Text(
+                        text = info.howToReadIt,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = HapticSecondaryText
+                    )
+                }
+
+                NestedCard(contentPadding = PaddingValues(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "WHAT YOUR DATA SAYS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = HapticLime
+                        )
+                        Text(
+                            text = info.whatYourDataSays,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = HapticWhite
+                        )
+                    }
+                }
+
+                PrimaryLimeButton(
+                    text = "Close",
+                    onClick = onDismiss
+                )
+            }
         }
     }
 }

@@ -51,6 +51,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.anjali.hapticlang.data.WelcomeChoice
+import com.anjali.hapticlang.data.WelcomeGate
 import com.anjali.hapticlang.di.AppContainer
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.ui.HapticLangViewModel
@@ -60,6 +62,7 @@ import com.anjali.hapticlang.ui.screens.QuizScreen
 import com.anjali.hapticlang.ui.screens.ResultsScreen
 import com.anjali.hapticlang.ui.screens.SettingsScreen
 import com.anjali.hapticlang.ui.screens.TrainScreen
+import com.anjali.hapticlang.ui.screens.WelcomeScreen
 import com.anjali.hapticlang.ui.theme.HapticBackground
 import com.anjali.hapticlang.ui.theme.HapticBorder
 import com.anjali.hapticlang.ui.theme.HapticError
@@ -133,6 +136,24 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .background(HapticBackground)
+        )
+        return
+    }
+
+    if (WelcomeGate.shouldShowWelcome(
+            isLoaded = uiState.isLoaded,
+            hasSeenWelcome = uiState.hasSeenWelcome,
+            isSignedIn = accountState.user != null
+        )
+    ) {
+        WelcomeScreen(
+            accountState = accountState,
+            onSignIn = viewModel::signIn,
+            onSignUp = viewModel::signUp,
+            onSendPasswordReset = viewModel::sendPasswordReset,
+            onClearAccountMessages = viewModel::clearAccountMessages,
+            onContinueAsGuest = { viewModel.completeWelcome(WelcomeChoice.GUEST) },
+            onAuthCompleted = viewModel::completeWelcome
         )
         return
     }

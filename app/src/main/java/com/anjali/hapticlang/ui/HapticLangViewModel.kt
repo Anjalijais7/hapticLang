@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.anjali.hapticlang.data.ProfileStore
 import com.anjali.hapticlang.data.QuizStore
+import com.anjali.hapticlang.data.WelcomeChoice
 import com.anjali.hapticlang.data.cloud.AuthOpResult
 import com.anjali.hapticlang.data.cloud.AuthRepository
 import com.anjali.hapticlang.data.cloud.AuthUser
@@ -66,6 +67,8 @@ data class HapticUiState(
     val forceFullStrength: Boolean = false,
     val hasCompletedCalibration: Boolean = false,
     val hasSeenVibrationHint: Boolean = false,
+    val hasSeenWelcome: Boolean = false,
+    val welcomeChoice: WelcomeChoice = WelcomeChoice.NONE,
     val activeTrainingItemId: String? = null,
     val selectedMessage: HapticMessage = HapticMessage(
         urgency = Urgency.MEDIUM,
@@ -215,8 +218,13 @@ class HapticLangViewModel(
                         environment = stored.environment,
                         forceFullStrength = stored.forceFullStrength,
                         hasCompletedCalibration = stored.hasCompletedCalibration,
-                        hasSeenVibrationHint = stored.hasSeenVibrationHint
+                        hasSeenVibrationHint = stored.hasSeenVibrationHint,
+                        hasSeenWelcome = stored.hasSeenWelcome,
+                        welcomeChoice = stored.welcomeChoice
                     )
+                }
+                if (authRepository.currentUser.value != null && !stored.hasSeenWelcome) {
+                    profileStore.saveWelcomeChoice(WelcomeChoice.SIGNED_IN)
                 }
             }
         }
@@ -379,6 +387,11 @@ class HapticLangViewModel(
 
     fun clearAccountMessages() {
         _accountState.update { it.copy(authError = null, authNotice = null) }
+    }
+
+    fun completeWelcome(choice: WelcomeChoice) {
+        _uiState.update { it.copy(hasSeenWelcome = true, welcomeChoice = choice) }
+        viewModelScope.launch { profileStore.saveWelcomeChoice(choice) }
     }
 
     private fun validateAuthInput(
