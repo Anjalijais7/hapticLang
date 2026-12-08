@@ -5,19 +5,24 @@ import com.anjali.hapticlang.domain.model.Direction
 import com.anjali.hapticlang.domain.model.Distance
 import com.anjali.hapticlang.domain.model.HapticMessage
 import com.anjali.hapticlang.domain.model.Urgency
+import com.anjali.hapticlang.domain.phrase.Phrase
+import com.anjali.hapticlang.domain.phrase.PhraseCatalog
 
 /**
  * 2-byte versioned wire format for HapticLang (HAPTIC_SPEC.md Section 10):
  * - byte 0: [ version (4 bits) ][ domain (4 bits) ]
- * - byte 1: [ direction (2) ][ urgency (2) ][ distance (2) ][ confirm (1) ][ reserved (1) ]
+ * - domain 0 (navigation), byte 1: [ direction (2) ][ urgency (2) ][ distance (2) ][ confirm (1) ][ reserved (1) ]
+ * - domain 1 (phrases), byte 1: [ phrase id (8 bits) ]
  */
 object HapticCodec {
 
     const val VERSION = 1
     const val DOMAIN_NAVIGATION = 0
+    const val DOMAIN_PHRASES = 1
 
     sealed interface DecodeResult {
         data class Success(val message: HapticMessage) : DecodeResult
+        data class PhraseSuccess(val phrase: Phrase) : DecodeResult
         data class Error(val reason: String) : DecodeResult
     }
 
@@ -53,6 +58,12 @@ object HapticCodec {
         return byteArrayOf(byte0.toByte(), byte1.toByte())
     }
 
+    fun encode(phrase: Phrase): ByteArray {
+        val byte0 = ((VERSION and 0x0F) shl 4) or (DOMAIN_PHRASES and 0x0F)
+        val byte1 = phrase.id and 0xFF
+        return byteArrayOf(byte0.toByte(), byte1.toByte())
+    }
+
     fun decode(bytes: ByteArray): DecodeResult {
         if (bytes.size != 2) {
             return DecodeResult.Error("Expected 2 bytes, got ${bytes.size}")
@@ -66,11 +77,14 @@ object HapticCodec {
             return DecodeResult.Error("Unsupported HapticCodec version: $version")
         }
 
-        val domain = b0 and 0x0F
-        if (domain != DOMAIN_NAVIGATION) {
-            return DecodeResult.Error("Unsupported HapticCodec domain: $domain")
+        return when (val domain = b0 and 0x0F) {
+            DOMAIN_NAVIGATION -> decodeNavigation(b1)
+            DOMAIN_PHRASES -> decodePhrase(b1)
+            else -> DecodeResult.Error("Unsupported HapticCodec domain: $domain")
         }
+    }
 
+    private fun decodeNavigation(b1: Int): DecodeResult {
         val direction = when ((b1 ushr 6) and 0x03) {
             0 -> Direction.LEFT
             1 -> Direction.RIGHT
@@ -106,5 +120,11 @@ object HapticCodec {
                 confirm = confirm
             )
         )
+    }
+
+    private fun decodePhrase(b1: Int): DecodeResult {
+        val phrase = PhraseCatalog.byId(b1)
+            ?: return DecodeResult.Error("Unknown phrase id: $b1")
+        return DecodeResult.PhraseSuccess(phrase)
     }
 }

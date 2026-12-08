@@ -29,6 +29,8 @@ import com.anjali.hapticlang.domain.model.HapticPattern
 import com.anjali.hapticlang.domain.model.RenderContext
 import com.anjali.hapticlang.domain.model.Urgency
 import com.anjali.hapticlang.domain.model.UserProfile
+import com.anjali.hapticlang.domain.phrase.Phrase
+import com.anjali.hapticlang.domain.phrase.PhraseEncoder
 import com.anjali.hapticlang.domain.profile.AdaptationRecord
 import com.anjali.hapticlang.domain.profile.ParticipantProfileState
 import com.anjali.hapticlang.domain.profile.PersonalisationEngine
@@ -81,6 +83,7 @@ data class HapticUiState(
     val hasSeenWelcome: Boolean = false,
     val welcomeChoice: WelcomeChoice = WelcomeChoice.NONE,
     val activeTrainingItemId: String? = null,
+    val selectedPhrase: Phrase? = null,
     val selectedMessage: HapticMessage = HapticMessage(
         urgency = Urgency.MEDIUM,
         direction = Direction.LEFT,
@@ -102,6 +105,14 @@ data class HapticUiState(
     val hexPayload: String
         get() = HapticCodec.encode(selectedMessage)
             .joinToString(" ") { "0x%02X".format(it) }
+
+    val selectedPhrasePattern: HapticPattern?
+        get() = selectedPhrase?.let { PhraseEncoder.render(it, renderContext) }
+
+    val selectedPhraseHexPayload: String?
+        get() = selectedPhrase?.let { phrase ->
+            HapticCodec.encode(phrase).joinToString(" ") { "0x%02X".format(it) }
+        }
 }
 
 sealed interface QuizPhase {
@@ -550,7 +561,8 @@ class HapticLangViewModel(
                 adaptationHistory = emptyList(),
                 knownParticipants = listOf(defaultParticipant),
                 profile = defaultState.toUserProfile(deviceAmplitudeScale = current.profile.amplitudeScale),
-                activeTrainingItemId = null
+                activeTrainingItemId = null,
+                selectedPhrase = null
             )
         }
     }
@@ -703,6 +715,13 @@ class HapticLangViewModel(
         val state = _uiState.value
         val rendered = HapticEncoder.render(message, state.renderContext)
         _uiState.update { it.copy(activeTrainingItemId = itemId) }
+        playbackController.play(rendered, state.detectedTier)
+    }
+
+    fun playPhrase(phrase: Phrase) {
+        val state = _uiState.value
+        val rendered = PhraseEncoder.render(phrase, state.renderContext)
+        _uiState.update { it.copy(selectedPhrase = phrase, activeTrainingItemId = null) }
         playbackController.play(rendered, state.detectedTier)
     }
 

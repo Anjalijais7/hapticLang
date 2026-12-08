@@ -308,6 +308,7 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                     onSelectDistance = viewModel::setDistance,
                     onSelectConfirm = viewModel::setConfirm,
                     onPlay = viewModel::playCurrent,
+                    onPlayPhrase = viewModel::playPhrase,
                     onStop = viewModel::stopPlayback,
                     modifier = tabModifier
                 )

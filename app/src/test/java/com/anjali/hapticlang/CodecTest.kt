@@ -64,13 +64,13 @@ class CodecTest {
 
     @Test
     fun unknownDomainAndInvalidLengths_returnError() {
-        val domain1 = byteArrayOf(0x11, 0x00)
+        val unknownDomain = byteArrayOf(0x12, 0x00)
         val empty = byteArrayOf()
         val threeBytes = byteArrayOf(0x10, 0x00, 0x00)
         val invalidUrgency = byteArrayOf(0x10, 0x30) // urgency bits = 3
         val invalidDistance = byteArrayOf(0x10, 0x0C) // distance bits = 3
 
-        assertTrue(HapticCodec.decode(domain1) is HapticCodec.DecodeResult.Error)
+        assertTrue(HapticCodec.decode(unknownDomain) is HapticCodec.DecodeResult.Error)
         assertTrue(HapticCodec.decode(empty) is HapticCodec.DecodeResult.Error)
         assertTrue(HapticCodec.decode(threeBytes) is HapticCodec.DecodeResult.Error)
         assertTrue(HapticCodec.decode(invalidUrgency) is HapticCodec.DecodeResult.Error)
