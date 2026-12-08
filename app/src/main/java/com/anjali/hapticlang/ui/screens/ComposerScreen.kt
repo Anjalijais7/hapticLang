@@ -226,7 +226,8 @@ private fun MessageComposerContent(
 
             PatternVisualizer(
                 pattern = uiState.pattern,
-                playbackState = playbackState
+                playbackState = playbackState,
+                message = uiState.selectedMessage
             )
 
             PrimaryLimeButton(
@@ -333,7 +334,8 @@ private fun PhraseBoardContent(
 
                 PatternVisualizer(
                     pattern = phrasePattern,
-                    playbackState = playbackState
+                    playbackState = playbackState,
+                    patternLabel = selectedPhrase.label
                 )
 
                 SecondaryDarkButton(

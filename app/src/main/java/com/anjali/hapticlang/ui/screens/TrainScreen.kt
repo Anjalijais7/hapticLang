@@ -168,7 +168,8 @@ private fun TrainingSectionPage(
             pattern = renderedPattern,
             playbackState = cardPlaybackState,
             highlightedField = section.field,
-            compact = true
+            compact = true,
+            message = selectedItem.sampleMessage
         )
 
         Spacer(modifier = Modifier.weight(1f))
