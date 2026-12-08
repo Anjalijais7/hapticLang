@@ -320,26 +320,53 @@ Run the unit tests and build the debug APK from the repository root:
 
 ### Protocol
 
-- **Participants:** Anonymous labels (`P1..Pn`) on a single physical Android phone.
+- **Participants:** 4 anonymous participants (`P1`, `P2`, `P3`, `P4`) on a single physical Android phone (`40` counted trials total: `4 × 5` `PRE` trials and `4 × 5` `POST` trials).
+- **Round selection:** `1` extra round was automatically excluded by the Results screen so that only each participant's first `PRE` and first `POST` round are counted.
 - **Rounds:**
   1. One `PRE-training` round (**5 trials**, feedback locked **off**).
   2. Guided training in the `Train` tab (plus an optional `PRACTICE` round).
-  3. One `POST-training` round (**5 trials**, feedback **off**, distinct trial sequence).
+  3. One `POST-training` round (**5 trials**, distinct trial sequence; some post-training rounds in this pilot showed trial-by-trial feedback).
 - **Context recorded:** Phone holding (`Hand`, `Pocket`, `Table`), `Case` (`On`/`Off`), `Environment`, `CapabilityTier`, `deviceModel`, and `profileVersion`.
 
 ### Results (Pilot — Indicative Only)
 
-> Small single-phone pilot study; indicative only and not a statistically conclusive claim. `[FILL]` cells will be populated after completing the participant sessions.
+> Small single-phone pilot study (`n = 4`, `40` counted trials); indicative only and not statistically conclusive. Per the Results screen footer, `1` extra round was automatically excluded so only each participant's first `PRE` and first `POST` round are counted, and some post-training rounds showed trial-by-trial feedback.
 
-| Metric | Chance Floor | Before Training (`PRE`) | After Training (`POST`) |
+#### Overall Full-Message Recognition (Strict First `PRE` vs. First `POST`, `n = 20` Trials per Phase)
+
+| Metric | Chance Floor | Before Training (`PRE`) | After Training (`POST`) | Change |
+|---|---|---|---|---|
+| Full message (all 4 fields) | `1.4%` (`1/72`) | `0%` (`0/20`) | `40%` (`8/20`) | `+40` percentage points |
+
+#### Accuracy by Field (Strict First `PRE` vs. First `POST`, `n = 20` Trials per Phase)
+
+| Field | Chance Floor | `PRE` (`Accuracy by field` chart) | `POST` (`Accuracy by field` chart) | Per-Field Summary Card (`POST`) |
+|---|---|---|---|---|
+| Urgency | `33.3%` | `—` *(bar ~25–30%; exact tooltip not captured)* | `50%` | `60%` (`12/20`) |
+| Direction | `25.0%` | `—` *(bar ~20–25%; exact tooltip not captured)* | `85%` | `85%` (`17/20`) |
+| Distance | `33.3%` | `—` *(bar ~30%; exact tooltip not captured)* | `80%` | `80%` (`16/20`) |
+| Confirm | `50.0%` | `55%` | `90%` (`+35` pts) | `90%` (`18/20`) |
+
+*Note: Only `Confirm` (`55%`) had its exact `PRE` tooltip captured from the `Accuracy by field` chart; `Urgency` (~25–30%), `Direction` (~20–25%), and `Distance` (~30%) `PRE` values are visual readings from the chart bars.*
+
+#### Per-Participant Full-Message Accuracy (`5 PRE + 5 POST` Trials Each)
+
+| Participant | `PRE` | `POST` | Change |
 |---|---|---|---|
-| Direction | `25.0%` | `[FILL]` % | `[FILL]` % |
-| Urgency | `33.3%` | `[FILL]` % | `[FILL]` % |
-| Distance | `33.3%` | `[FILL]` % | `[FILL]` % |
-| Confirm | `50.0%` | `[FILL]` % | `[FILL]` % |
-| Full message (all 4 fields) | `1.4%` | `[FILL]` % | `[FILL]` % |
+| `P1` | `0%` | `40%` | `+40` pts |
+| `P2` | `0%` | `0%` | `+0` pts |
+| `P3` | `0%` | `60%` | `+60` pts |
+| `P4` | `20%` | `60%` | `+40` pts |
 
-Tested device: `[FILL]` (device model, Android version, detected capability tier).
+#### Most Confused Pairs Observed
+
+- `No → Yes` (`Confirm`, `9` times)
+- `Low → Med` (`Urgency`, `6` times)
+- `Near → Mid` (`Distance`, `6` times)
+- `Med → High` (`Urgency`, `5` times)
+- `High → Med` (`Urgency`, `5` times)
+
+Tested device: Single physical Android device (on-off vibration mode, `CapabilityTier.ON_OFF`; exact device model and Android version not logged in the Results export).
 
 ---
 
