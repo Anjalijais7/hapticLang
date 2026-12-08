@@ -76,9 +76,9 @@ Longest message (High, Turn around, Near, Confirm) = **3,530 ms**. Shortest (Low
 | Quiet, speedScale 1.0 | at most 3.6 s | 3.53 s |
 | Walking or Pocket, one play, speedScale 1.0 | at most 4.0 s | 3.89 s |
 | Quiet, speedScale 1.2 | at most 4.3 s | 4.24 s |
-| Walking or Pocket, one play, speedScale 1.2 | at most 4.8 s | 4.67 s |
+| Walking or Pocket, one play, speedScale 1.2 | at most 4.8 s | 4.60 s |
 
-Personalisation may exceed these slightly by design (extra spacing helps users who struggle). FIELD_GAP never exceeds 600 after all adjustments, and REPEAT_GAP is at least 3x FIELD_GAP.
+Personalisation may exceed these slightly by design (extra spacing helps users who struggle). `FIELD_GAP` never exceeds `MAX_FIELD_GAP` (`600` ms) after all adjustments (which caps `(400 * 1.3 * 1.2)` at `600` ms, yielding `4,596` ms worst case), and `REPEAT_GAP` is at least `3x FIELD_GAP` (and at least `1,000` ms).
 
 ## 9. Rendering Context (what may change, and what may not)
 | Factor | May change | Must never change |
@@ -108,36 +108,41 @@ Microphone-based noise sensing is deliberately excluded to avoid the microphone 
 | 0 | no vibrator | visual-only mode; the visualiser still works |
 | 1 | vibrator, no amplitude control | same timings at full strength |
 | 2 | amplitude control | calibrated amplitude (Section 9.1) |
-| 3 (stretch) | API 30+ and `arePrimitivesSupported` for the primitives used | ticks rendered as `PRIMITIVE_TICK`; falls back to Tier 2 if any primitive is unsupported |
+| 3 (stretch) | API 30+ and `arePrimitivesSupported` for the primitives used | `CapabilityTier.PRIMITIVES` is defined in the model for spec compatibility; runtime playback in `DeviceCapabilities` and `HapticPlayer` currently resolves to `NONE`, `ON_OFF`, or `AMPLITUDE` waveforms |
 
-**Frequency:** the waveform API exposes only timing and amplitude, so HapticLang does not set frequency directly. Tier 3 is the closest public handle on texture. This is documented as a limitation.
+**Frequency:** the waveform API exposes only timing and amplitude, so HapticLang does not set frequency directly. This is documented as a limitation.
 
 ### 9.4 Personalisation (learning profile)
-Stored: `speedScale`, `fieldGapOffset`, `tickDuration`, `amplitudeScale`, `repeatMessage`.
+Stored per participant label: `speedScale`, `fieldGapOffset`, `tickDuration`, `repeatMessage` (plus last-10 `AdaptationRecord` history and `profileVersion`). Device-wide calibration (`amplitudeScale`) is stored separately so participant switching does not overwrite phone calibration.
 After each quiz round:
-- Any element below 70%: `speedScale` +0.1 (max 1.2; durations scale up, so the message plays slower and pulses are longer) and `fieldGapOffset` +50 (max +100). If tick accuracy is low, `tickDuration` +10 (max 100).
-- Overall accuracy below 60%: `repeatMessage = true` (repetition as a learning aid).
-- All elements above 90%: `speedScale` -0.1 (min 0.8), `fieldGapOffset` -50 (min 0).
+- Any element below 70%: `speedScale` +0.1 (max 1.2; durations scale up, so the message plays slower and pulses are longer) and `fieldGapOffset` +50 (max +100). If distance accuracy is low (< 70%), `tickDuration` +10 (max 100).
+- Overall accuracy (mean of the 4 field accuracies) below 60%: `repeatMessage = true` (repetition as a learning aid).
+- All four elements at or above 90%: `speedScale` -0.1 (min 0.8), `fieldGapOffset` -50 (min 0), and `repeatMessage = false`.
 
 ## 10. Wire Format (HapticCodec): what makes it "machine-readable"
-Two bytes:
+Two bytes (`ByteArray(2)`):
 
 ```
-byte 0:  [ version : 4 bits ][ domain : 4 bits ]    version = 1, domain 0 = navigation
-byte 1:  [ direction : 2 ][ urgency : 2 ][ distance : 2 ][ confirm : 1 ][ reserved : 1 ]
+byte 0:        [ version : 4 bits ][ domain : 4 bits ]    version = 1
+domain 0 (navigation), byte 1: [ direction : 2 ][ urgency : 2 ][ distance : 2 ][ confirm : 1 ][ reserved : 1 ]
+domain 1 (phrases),    byte 1: [ phrase id : 8 bits ]     ids 0..7 in PhraseCatalog
 ```
-Direction: 0 Left, 1 Right, 2 Straight, 3 Turn around. Urgency 0-2. Distance 0-2. Confirm 0/1.
-`HapticCodec.encode(message): ByteArray(2)` and `decode(bytes): Result` (unknown version or domain returns an error, never a crash).
-Other domains (e.g. 1 = alerts) are reserved so the language can grow beyond navigation. Optional stretch: expose the codec through an Android Intent so other apps can send a payload.
+- **Domain 0 (Navigation):** Direction: `0` Left, `1` Right, `2` Straight, `3` Turn around. Urgency: `0` Low, `1` Medium, `2` High (`3` invalid). Distance: `0` Far, `1` Mid, `2` Near (`3` invalid). Confirm: `0` None, `1` Action required.
+- **Domain 1 (Phrases):** `PhraseCatalog` defines 8 fixed phrases (`0` Yes, `1` No, `2` Thank you, `3` Slow down, `4` Need water, `5` Come here, `6` Stop, `7` I need help), rendered via `PhraseEncoder` with the same `RenderContext` rules.
+- `HapticCodec.encode(message)` / `HapticCodec.encode(phrase)` return `ByteArray(2)` and `HapticCodec.decode(bytes)` returns `DecodeResult.Success`, `DecodeResult.PhraseSuccess`, or `DecodeResult.Error` (unknown version, domain, length, or field value returns an error, never a crash).
+- Domains `2..15` are reserved for future expansion. Optional stretch: expose the codec through an Android Intent so other apps can send a payload.
 
-## 11. Unit Tests (pure Kotlin, no phone needed)
-1. **Conformance:** `decode(render(encode(m), ctx), ctx) == m` for all 72 messages, across all environment modes, speedScale 0.8 / 1.0 / 1.2 and capability tiers. (This checks the code is consistent with itself, not that humans can perceive it; only the quiz proves that.)
-2. **Distinguishability:** every pair of the 72 rendered patterns differs structurally (a different field signature), checked by a pairwise matrix.
-3. **Jitter robustness:** with plus or minus 15% random noise on durations and gaps, the decoder still returns the correct message for all 72.
-4. **Timing budget:** Section 8, using the default profile.
-5. **Gap ratios:** FIELD_GAP at least 2.5x DIR_GAP and 3.5x TICK_GAP, REPEAT_GAP at least 3x FIELD_GAP, FIELD_GAP at most 600.
-6. **Codec:** round trip for all 72, and rejection of unknown versions.
-7. **Pattern validity:** `timings.size == amplitudes.size`, the first entry is an off period, and there are no zero or negative durations.
+## 11. Unit Tests (pure Kotlin, no phone needed, 88 tests across 24 suites)
+1. **Conformance (`ConformanceTest`):** `decode(render(encode(m), ctx), ctx) == m` for all 72 messages, across all environment modes, `speedScale` 0.8 / 1.0 / 1.2, capability tiers (`ON_OFF`, `AMPLITUDE`, `PRIMITIVES`), and adaptive offsets. (This checks the code is consistent with itself, not that humans can perceive it; only the quiz proves that.)
+2. **Distinguishability (`DistinguishabilityTest`):** every pair of the 72 rendered patterns differs structurally (a different field signature), checked across all 2,556 pairs.
+3. **Jitter robustness (`JitterTest`):** with +/- 15% random noise on durations and gaps, the decoder still returns the correct message for all 72 across 3 contexts (1,080 trials).
+4. **Timing budget (`BudgetTest`):** Section 7 reference durations and Section 8 timing budgets using the default profile.
+5. **Gap ratios (`GapRulesTest`):** `FIELD_GAP` >= 2.5x `DIR_GAP` and >= 3.5x `TICK_GAP`, `REPEAT_GAP` >= max(1000, 3x `FIELD_GAP`), `FIELD_GAP` <= 600.
+6. **Codec (`CodecTest`):** round trip for all 72 navigation messages, bit-layout check, and rejection of unknown versions, domains, lengths, and invalid field values.
+7. **Pattern validity (`PatternValidityTest`):** `timings.size == amplitudes.size`, leading 0 ms off period, positive durations after index 0, valid amplitudes, segment sum equality, tier / `forceFullStrength` amplitudes, and `REPEAT_GAP` unrolling.
+8. **Phrases & training (`PhraseTest`, `TrainingCatalogTest`):** all 8 phrases (`0..7`), distinct timings, `< 3 s` in Quiet mode, pattern validity, domain-1 codec round-trip, and 11-element training catalog coverage.
+9. **Quiz, scoring, adaptive practice & results (`QuizEngineTest`, `AdaptiveQuizEngineTest`, `WeaknessModelTest`, `ScoringTest`, `ResultsAnalyzerTest`, `ResultsRoundAssignmentTest`, `ChartInsightsTest`, `PersonalisationEngineTest`, `ProfileValidatorTest`):** balanced 5/10-trial generation, `PRE` feedback lock, distinct `POST` seed, exponential-decay `WeaknessModel`, adaptive sampling, chance floors, first-`PRE`/latest-`POST` pairing, chart insight strings, personalisation rules, and profile clamping.
+10. **Accounts, ownership & welcome (`AccountOwnershipTest`, `CloudSyncMergeTest`, `AuthErrorMapperTest`, `WelcomeGateTest`, `WelcomePostSignOutTest`, `ExampleUnitTest`):** single-owner migration, adopt-or-discard and wipe decisions, upload guard, offline/sync merge, auth error mapping, and welcome gate behaviour.
 
 ## 12. Known Risks and Tuning Notes
 - **Direction confusion** is the biggest risk (it showed up in the first phone test). Tune on the phone with your eyes closed before freezing the constants.
