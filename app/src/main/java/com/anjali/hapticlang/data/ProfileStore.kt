@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.anjali.hapticlang.data.cloud.AccountOwnership
 import com.anjali.hapticlang.data.cloud.DeviceCalibrationSnapshot
 import com.anjali.hapticlang.data.cloud.SyncedParticipantProfile
 import com.anjali.hapticlang.domain.encode.HapticTimings
@@ -35,6 +36,9 @@ data class StoredPreferences(
     val hasSeenVibrationHint: Boolean = false,
     val hasSeenWelcome: Boolean = false,
     val welcomeChoice: WelcomeChoice = WelcomeChoice.NONE,
+    val dataOwnerUid: String? = null,
+    val hasMigratedDataOwner: Boolean = false,
+    val hasUnsyncedUserData: Boolean = false,
     val participantProfiles: Map<String, ParticipantProfileState> = emptyMap(),
     val participantUpdatedAtMs: Map<String, Long> = emptyMap()
 ) {
@@ -60,6 +64,9 @@ class ProfileStore(private val context: Context) {
         val HAS_SEEN_VIBRATION_HINT = booleanPreferencesKey("has_seen_vibration_hint")
         val HAS_SEEN_WELCOME = booleanPreferencesKey("has_seen_welcome")
         val WELCOME_CHOICE = stringPreferencesKey("welcome_choice")
+        val DATA_OWNER_UID = stringPreferencesKey("data_owner_uid")
+        val HAS_MIGRATED_DATA_OWNER = booleanPreferencesKey("has_migrated_data_owner")
+        val HAS_UNSYNCED_USER_DATA = booleanPreferencesKey("has_unsynced_user_data")
         val ACTIVE_PARTICIPANT = stringPreferencesKey("active_participant")
         val PARTICIPANT_PROFILES_JSON = stringPreferencesKey("participant_profiles_json")
 
@@ -115,6 +122,9 @@ class ProfileStore(private val context: Context) {
             hasSeenVibrationHint = prefs[Keys.HAS_SEEN_VIBRATION_HINT] ?: false,
             hasSeenWelcome = prefs[Keys.HAS_SEEN_WELCOME] ?: false,
             welcomeChoice = WelcomeChoice.fromStorage(prefs[Keys.WELCOME_CHOICE]),
+            dataOwnerUid = AccountOwnership.normalizeUid(prefs[Keys.DATA_OWNER_UID]),
+            hasMigratedDataOwner = prefs[Keys.HAS_MIGRATED_DATA_OWNER] ?: false,
+            hasUnsyncedUserData = prefs[Keys.HAS_UNSYNCED_USER_DATA] ?: false,
             participantProfiles = parsedEntries.mapValues { it.value.state },
             participantUpdatedAtMs = parsedEntries.mapValues { it.value.updatedAtMs }
         )
@@ -158,6 +168,13 @@ class ProfileStore(private val context: Context) {
         }
     }
 
+    suspend fun resetWelcomeFlag() {
+        context.profileDataStore.edit { prefs ->
+            prefs[Keys.HAS_SEEN_WELCOME] = false
+            prefs[Keys.WELCOME_CHOICE] = WelcomeChoice.NONE.name
+        }
+    }
+
     suspend fun selectParticipant(label: String) {
         val normalized = normalizeLabel(label)
         context.profileDataStore.edit { prefs ->
@@ -191,6 +208,7 @@ class ProfileStore(private val context: Context) {
             )
             prefs[Keys.ACTIVE_PARTICIPANT] = normalized
             prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantEntries(currentMap)
+            prefs[Keys.HAS_UNSYNCED_USER_DATA] = true
         }
     }
 
@@ -203,11 +221,78 @@ class ProfileStore(private val context: Context) {
                 updatedAtMs = updatedAtMs
             )
             prefs[Keys.PARTICIPANT_PROFILES_JSON] = encodeParticipantEntries(currentMap)
+            prefs[Keys.HAS_UNSYNCED_USER_DATA] = true
             if (normalized == DEFAULT_PARTICIPANT) {
                 prefs.remove(Keys.LEGACY_SPEED_SCALE)
                 prefs.remove(Keys.LEGACY_FIELD_GAP_OFFSET)
                 prefs.remove(Keys.LEGACY_TICK_DURATION)
                 prefs.remove(Keys.LEGACY_REPEAT_MESSAGE)
+            }
+        }
+    }
+
+    suspend fun migrateDataOwnerIfNeeded(signedInUid: String?, hasQuizRecords: Boolean) {
+        context.profileDataStore.edit { prefs ->
+            val hasMigrated = prefs[Keys.HAS_MIGRATED_DATA_OWNER] ?: false
+            val existingOwner = prefs[Keys.DATA_OWNER_UID]
+            val result = AccountOwnership.migrateDataOwnerUid(
+                hasMigrated = hasMigrated,
+                existingOwnerUid = existingOwner,
+                signedInUid = signedInUid
+            )
+            if (result.shouldPersistOwner) {
+                if (result.newOwnerUid != null) {
+                    prefs[Keys.DATA_OWNER_UID] = result.newOwnerUid
+                    val hasProfileData = decodeParticipantEntries(prefs[Keys.PARTICIPANT_PROFILES_JSON]).isNotEmpty() ||
+                        prefs.contains(Keys.LEGACY_SPEED_SCALE)
+                    if (hasQuizRecords || hasProfileData) {
+                        prefs[Keys.HAS_UNSYNCED_USER_DATA] = true
+                    }
+                } else {
+                    prefs.remove(Keys.DATA_OWNER_UID)
+                }
+            }
+            if (result.shouldMarkMigrated) {
+                prefs[Keys.HAS_MIGRATED_DATA_OWNER] = true
+            }
+        }
+    }
+
+    suspend fun setDataOwnerUid(uid: String?) {
+        val normalized = AccountOwnership.normalizeUid(uid)
+        context.profileDataStore.edit { prefs ->
+            if (normalized != null) {
+                prefs[Keys.DATA_OWNER_UID] = normalized
+            } else {
+                prefs.remove(Keys.DATA_OWNER_UID)
+            }
+        }
+    }
+
+    suspend fun markHasUnsyncedUserData(hasUnsynced: Boolean) {
+        context.profileDataStore.edit { prefs ->
+            prefs[Keys.HAS_UNSYNCED_USER_DATA] = hasUnsynced
+        }
+    }
+
+    /**
+     * Clears only user data (participant profiles, adaptation history, active participant, legacy profile keys)
+     * and sets `dataOwnerUid` to [newOwnerUid]. Device settings remain untouched.
+     */
+    suspend fun clearLocalUserData(newOwnerUid: String? = null) {
+        val normalized = AccountOwnership.normalizeUid(newOwnerUid)
+        context.profileDataStore.edit { prefs ->
+            prefs.remove(Keys.ACTIVE_PARTICIPANT)
+            prefs.remove(Keys.PARTICIPANT_PROFILES_JSON)
+            prefs.remove(Keys.LEGACY_SPEED_SCALE)
+            prefs.remove(Keys.LEGACY_FIELD_GAP_OFFSET)
+            prefs.remove(Keys.LEGACY_TICK_DURATION)
+            prefs.remove(Keys.LEGACY_REPEAT_MESSAGE)
+            prefs[Keys.HAS_UNSYNCED_USER_DATA] = false
+            if (normalized != null) {
+                prefs[Keys.DATA_OWNER_UID] = normalized
+            } else {
+                prefs.remove(Keys.DATA_OWNER_UID)
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.anjali.hapticlang.data.cloud
 
 import android.content.Context
+import android.util.Log
 import com.anjali.hapticlang.data.ProfileStore
 import com.anjali.hapticlang.data.QuizStore
 import com.anjali.hapticlang.domain.encode.HapticTimings
@@ -64,15 +65,17 @@ class CloudSyncRepository(
     val isConfigured: Boolean
         get() = authRepository.isConfigured && firestore != null
 
+    fun isNetworkAvailable(): Boolean = FirebaseBridge.isNetworkAvailable(appContext)
+
     fun resetStatus() {
         _syncState.value = SyncState.Idle
     }
 
-    suspend fun syncNow() {
-        val db = firestore ?: return
+    suspend fun syncNow(): SyncState {
+        val db = firestore ?: return _syncState.value
         if (authRepository.currentUser.value == null) {
             _syncState.value = SyncState.Idle
-            return
+            return SyncState.Idle
         }
 
         // Ensure legacy local records always have deterministic IDs even when offline.
@@ -80,15 +83,30 @@ class CloudSyncRepository(
 
         if (!FirebaseBridge.isNetworkAvailable(appContext)) {
             _syncState.value = SyncState.Offline
-            return
+            return SyncState.Offline
         }
 
-        syncMutex.withLock {
-            // Re-check user inside mutex in case sign-out raced.
+        return syncMutex.withLock {
+            // Re-check user and ownership inside mutex in case sign-out or account switch raced.
             val currentUser = authRepository.currentUser.value ?: run {
                 _syncState.value = SyncState.Idle
-                return
+                return@withLock SyncState.Idle
             }
+
+            val initialPrefs = profileStore.getPreferencesSnapshot()
+            val ownershipGuard = AccountOwnership.canUploadUserData(
+                dataOwnerUid = initialPrefs.dataOwnerUid,
+                signedInUid = currentUser.uid
+            )
+            if (!ownershipGuard.allowed) {
+                val reason = ownershipGuard.reason
+                    ?: "Upload blocked: local data owner does not match signed-in account."
+                Log.w(TAG, reason)
+                val errState = SyncState.Error("Sync paused: local data ownership mismatch.")
+                _syncState.value = errState
+                return@withLock errState
+            }
+
             _syncState.value = SyncState.Syncing
 
             try {
@@ -142,6 +160,18 @@ class CloudSyncRepository(
                         )
                     }
 
+                    // Re-verify ownership right before committing any cloud writes.
+                    val uploadRecheck = AccountOwnership.canUploadUserData(
+                        dataOwnerUid = profileStore.getPreferencesSnapshot().dataOwnerUid,
+                        signedInUid = authRepository.currentUser.value?.uid
+                    )
+                    if (!uploadRecheck.allowed) {
+                        val reason = uploadRecheck.reason
+                            ?: "Upload aborted: local data owner changed before upload."
+                        Log.w(TAG, reason)
+                        throw IllegalStateException(reason)
+                    }
+
                     // 3. Batch all cloud uploads in chunks of <= 400 operations.
                     val writeOps = mutableListOf<Pair<DocumentReference, Map<String, Any>>>()
                     val recordsCol = userDoc.collection(SUBCOLLECTION_QUIZ_RECORDS)
@@ -176,10 +206,15 @@ class CloudSyncRepository(
                     }
                 }
 
-                _syncState.value = SyncState.Synced(System.currentTimeMillis())
+                profileStore.markHasUnsyncedUserData(false)
+                val syncedState = SyncState.Synced(System.currentTimeMillis())
+                _syncState.value = syncedState
+                syncedState
             } catch (t: Throwable) {
                 if (t is CancellationException && t !is TimeoutCancellationException) throw t
-                _syncState.value = mapSyncFailure(t)
+                val failedState = mapSyncFailure(t)
+                _syncState.value = failedState
+                failedState
             }
         }
     }
@@ -227,6 +262,11 @@ class CloudSyncRepository(
                         batch.commit().await()
                     }
                 }
+                val hasUserData = AccountOwnership.hasLocalUserData(
+                    records = quizStore.getRecordsSnapshot(),
+                    profiles = profileStore.getPreferencesSnapshot().participantProfiles
+                )
+                profileStore.markHasUnsyncedUserData(hasUserData)
                 _syncState.value = SyncState.Idle
                 Result.success(Unit)
             } catch (t: Throwable) {
@@ -446,6 +486,7 @@ class CloudSyncRepository(
     }.getOrNull()
 
     companion object {
+        private const val TAG = "CloudSyncRepository"
         private const val COLLECTION_USERS = "users"
         private const val SUBCOLLECTION_QUIZ_RECORDS = "quizRecords"
         private const val SUBCOLLECTION_SETTINGS = "settings"

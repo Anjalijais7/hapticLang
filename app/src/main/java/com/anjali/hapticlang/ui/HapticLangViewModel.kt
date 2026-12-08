@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.anjali.hapticlang.data.ProfileStore
 import com.anjali.hapticlang.data.QuizStore
 import com.anjali.hapticlang.data.WelcomeChoice
+import com.anjali.hapticlang.data.cloud.AccountOwnership
+import com.anjali.hapticlang.data.cloud.AccountTransitionDecision
 import com.anjali.hapticlang.data.cloud.AuthOpResult
 import com.anjali.hapticlang.data.cloud.AuthRepository
 import com.anjali.hapticlang.data.cloud.AuthUser
@@ -39,18 +41,24 @@ import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import com.anjali.hapticlang.domain.quiz.QuizSummary
 import com.anjali.hapticlang.domain.quiz.Scoring
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class AccountUiState(
     val isConfigured: Boolean = false,
     val user: AuthUser? = null,
     val syncState: SyncState = SyncState.Idle,
     val isAuthBusy: Boolean = false,
+    val isSigningOut: Boolean = false,
     val isDeletingCloudData: Boolean = false,
+    val pendingAdoptPromptForUid: String? = null,
+    val showSignOutUnsyncedConfirm: Boolean = false,
     val authError: String? = null,
     val authNotice: String? = null
 )
@@ -197,6 +205,8 @@ class HapticLangViewModel(
 
     private var storedParticipantProfiles: Map<String, ParticipantProfileState> = emptyMap()
     private var lastUsedSeed: Long = 0L
+    private val startupMigrationDone = CompletableDeferred<Unit>()
+    private val accountTransitionMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -259,11 +269,24 @@ class HapticLangViewModel(
                 _accountState.update { it.copy(syncState = syncState) }
             }
         }
-        // Migrate legacy local record IDs cleanly and sync on app start when signed in.
+        // Migrate legacy local record IDs & data ownership on first launch, then handle signed-in state.
         viewModelScope.launch {
-            runCatching { quizStore.migrateLegacyIdsIfNeeded() }
-            if (authRepository.currentUser.value != null && cloudSyncRepository.isConfigured) {
-                cloudSyncRepository.syncNow()
+            try {
+                runCatching { quizStore.migrateLegacyIdsIfNeeded() }
+                val recordsSnapshot = runCatching { quizStore.getRecordsSnapshot() }.getOrElse { emptyList() }
+                val currentUser = authRepository.currentUser.value
+                runCatching {
+                    profileStore.migrateDataOwnerIfNeeded(
+                        signedInUid = currentUser?.uid,
+                        hasQuizRecords = recordsSnapshot.isNotEmpty()
+                    )
+                }
+            } finally {
+                startupMigrationDone.complete(Unit)
+            }
+            val currentUser = authRepository.currentUser.value
+            if (currentUser != null) {
+                handleSignedInUser(currentUser)
             }
         }
     }
@@ -283,7 +306,10 @@ class HapticLangViewModel(
                 is AuthOpResult.Success -> {
                     _accountState.update { it.copy(isAuthBusy = false, authError = null) }
                     onSuccess()
-                    cloudSyncRepository.syncNow()
+                    val signedInUser = res.user ?: authRepository.currentUser.value
+                    if (signedInUser != null) {
+                        handleSignedInUser(signedInUser)
+                    }
                 }
                 is AuthOpResult.Error -> {
                     _accountState.update { it.copy(isAuthBusy = false, authError = res.message) }
@@ -305,7 +331,10 @@ class HapticLangViewModel(
                 is AuthOpResult.Success -> {
                     _accountState.update { it.copy(isAuthBusy = false, authError = null) }
                     onSuccess()
-                    cloudSyncRepository.syncNow()
+                    val signedInUser = res.user ?: authRepository.currentUser.value
+                    if (signedInUser != null) {
+                        handleSignedInUser(signedInUser)
+                    }
                 }
                 is AuthOpResult.Error -> {
                     _accountState.update { it.copy(isAuthBusy = false, authError = res.message) }
@@ -341,15 +370,178 @@ class HapticLangViewModel(
         }
     }
 
+    fun resolveGuestDataAdoption(adopt: Boolean) {
+        viewModelScope.launch {
+            accountTransitionMutex.withLock {
+                val uid = _accountState.value.pendingAdoptPromptForUid
+                    ?: authRepository.currentUser.value?.uid
+                _accountState.update { it.copy(pendingAdoptPromptForUid = null) }
+                if (uid == null) return@withLock
+
+                if (adopt) {
+                    profileStore.setDataOwnerUid(uid)
+                    profileStore.markHasUnsyncedUserData(true)
+                } else {
+                    wipeLocalUserDataInMemory()
+                    runCatching { quizStore.clearAll() }
+                    runCatching { profileStore.clearLocalUserData(newOwnerUid = uid) }
+                }
+
+                if (cloudSyncRepository.isConfigured) {
+                    cloudSyncRepository.syncNow()
+                }
+            }
+        }
+    }
+
     fun signOut() {
+        if (_accountState.value.isSigningOut) return
+        viewModelScope.launch {
+            accountTransitionMutex.withLock {
+                val user = authRepository.currentUser.value
+                if (user == null) {
+                    completeSignOutWipe()
+                    return@withLock
+                }
+
+                _accountState.update {
+                    it.copy(
+                        isSigningOut = true,
+                        authError = null,
+                        authNotice = null,
+                        pendingAdoptPromptForUid = null
+                    )
+                }
+
+                val isOnline = cloudSyncRepository.isConfigured && cloudSyncRepository.isNetworkAvailable()
+                val lastSyncSucceeded = if (isOnline) {
+                    cloudSyncRepository.syncNow() is SyncState.Synced
+                } else {
+                    cloudSyncRepository.syncState.value is SyncState.Synced
+                }
+
+                val prefs = profileStore.getPreferencesSnapshot()
+                val records = quizStore.getRecordsSnapshot()
+                val hasLocalData = AccountOwnership.hasLocalUserData(records, prefs.participantProfiles)
+                val mayHaveUnsynced = AccountOwnership.mayHaveUnsyncedData(
+                    hasUnsyncedLocalChanges = prefs.hasUnsyncedUserData,
+                    hasLocalUserData = hasLocalData,
+                    lastSyncSucceeded = lastSyncSucceeded
+                )
+
+                if (mayHaveUnsynced) {
+                    _accountState.update {
+                        it.copy(
+                            isSigningOut = false,
+                            showSignOutUnsyncedConfirm = true
+                        )
+                    }
+                } else {
+                    completeSignOutWipe()
+                }
+            }
+        }
+    }
+
+    fun confirmForceSignOut() {
+        viewModelScope.launch {
+            accountTransitionMutex.withLock {
+                completeSignOutWipe()
+            }
+        }
+    }
+
+    fun dismissSignOutUnsyncedConfirm() {
+        _accountState.update { it.copy(showSignOutUnsyncedConfirm = false) }
+    }
+
+    private suspend fun handleSignedInUser(user: AuthUser) {
+        startupMigrationDone.await()
+        accountTransitionMutex.withLock {
+            val currentSignedIn = authRepository.currentUser.value ?: return@withLock
+            if (currentSignedIn.uid != user.uid) return@withLock
+
+            val prefs = profileStore.getPreferencesSnapshot()
+            val records = quizStore.getRecordsSnapshot()
+            val hasLocalData = AccountOwnership.hasLocalUserData(records, prefs.participantProfiles)
+            when (
+                AccountOwnership.decideAccountTransition(
+                    ownerUid = prefs.dataOwnerUid,
+                    signedInUid = currentSignedIn.uid,
+                    hasLocalUserData = hasLocalData
+                )
+            ) {
+                AccountTransitionDecision.SyncNormally -> {
+                    _accountState.update { it.copy(pendingAdoptPromptForUid = null) }
+                    if (cloudSyncRepository.isConfigured) {
+                        cloudSyncRepository.syncNow()
+                    }
+                }
+                AccountTransitionDecision.AskAdoptOrDiscard -> {
+                    _accountState.update { it.copy(pendingAdoptPromptForUid = currentSignedIn.uid) }
+                }
+                AccountTransitionDecision.NothingToDoThenSync -> {
+                    _accountState.update { it.copy(pendingAdoptPromptForUid = null) }
+                    profileStore.setDataOwnerUid(currentSignedIn.uid)
+                    if (cloudSyncRepository.isConfigured) {
+                        cloudSyncRepository.syncNow()
+                    }
+                }
+                AccountTransitionDecision.WipeThenDownload -> {
+                    _accountState.update { it.copy(pendingAdoptPromptForUid = null) }
+                    wipeLocalUserDataInMemory()
+                    runCatching { quizStore.clearAll() }
+                    runCatching { profileStore.clearLocalUserData(newOwnerUid = currentSignedIn.uid) }
+                    if (cloudSyncRepository.isConfigured) {
+                        cloudSyncRepository.syncNow()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun completeSignOutWipe() {
         authRepository.signOut()
         cloudSyncRepository.resetStatus()
+        wipeLocalUserDataInMemory()
+        runCatching { quizStore.clearAll() }
+        runCatching { profileStore.clearLocalUserData(newOwnerUid = null) }
+        runCatching { profileStore.resetWelcomeFlag() }
+        _uiState.update {
+            it.copy(
+                hasSeenWelcome = false,
+                welcomeChoice = WelcomeChoice.NONE
+            )
+        }
         _accountState.update {
             it.copy(
                 user = null,
                 syncState = SyncState.Idle,
+                isSigningOut = false,
+                pendingAdoptPromptForUid = null,
+                showSignOutUnsyncedConfirm = false,
                 authError = null,
                 authNotice = null
+            )
+        }
+    }
+
+    private fun wipeLocalUserDataInMemory() {
+        playbackController.cancel()
+        storedParticipantProfiles = emptyMap()
+        lastUsedSeed = 0L
+        _quizRecords.value = emptyList()
+        _quizPhase.value = QuizPhase.Setup
+        _uiState.update { current ->
+            val defaultParticipant = ProfileStore.DEFAULT_PARTICIPANT
+            val defaultState = ParticipantProfileState()
+            current.copy(
+                activeParticipant = defaultParticipant,
+                profileVersion = defaultState.profileVersion,
+                adaptationHistory = emptyList(),
+                knownParticipants = listOf(defaultParticipant),
+                profile = defaultState.toUserProfile(deviceAmplitudeScale = current.profile.amplitudeScale),
+                activeTrainingItemId = null
             )
         }
     }
@@ -647,7 +839,10 @@ class HapticLangViewModel(
             id = CloudSyncEngine.buildTrialRecordId(phase.roundId, phase.currentTrialNumber)
         )
 
-        viewModelScope.launch { quizStore.appendRecord(record) }
+        viewModelScope.launch {
+            quizStore.appendRecord(record)
+            profileStore.markHasUnsyncedUserData(true)
+        }
 
         _quizPhase.value = phase.copy(
             isSubmitted = true,

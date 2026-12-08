@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
@@ -57,6 +61,8 @@ import com.anjali.hapticlang.di.AppContainer
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.ui.HapticLangViewModel
 import com.anjali.hapticlang.ui.components.NestedCard
+import com.anjali.hapticlang.ui.components.PrimaryLimeButton
+import com.anjali.hapticlang.ui.components.SecondaryDarkButton
 import com.anjali.hapticlang.ui.screens.ComposerScreen
 import com.anjali.hapticlang.ui.screens.QuizScreen
 import com.anjali.hapticlang.ui.screens.ResultsScreen
@@ -152,8 +158,14 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
             onSignUp = viewModel::signUp,
             onSendPasswordReset = viewModel::sendPasswordReset,
             onClearAccountMessages = viewModel::clearAccountMessages,
-            onContinueAsGuest = { viewModel.completeWelcome(WelcomeChoice.GUEST) },
-            onAuthCompleted = viewModel::completeWelcome
+            onContinueAsGuest = {
+                selectedTab = AppTab.COMPOSER
+                viewModel.completeWelcome(WelcomeChoice.GUEST)
+            },
+            onAuthCompleted = { choice ->
+                selectedTab = AppTab.COMPOSER
+                viewModel.completeWelcome(choice)
+            }
         )
         return
     }
@@ -335,6 +347,8 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                     onSignUp = viewModel::signUp,
                     onSendPasswordReset = viewModel::sendPasswordReset,
                     onSignOut = viewModel::signOut,
+                    onConfirmForceSignOut = viewModel::confirmForceSignOut,
+                    onDismissSignOutUnsyncedConfirm = viewModel::dismissSignOutUnsyncedConfirm,
                     onSyncNow = viewModel::syncNow,
                     onDeleteCloudData = viewModel::deleteCloudData,
                     onClearAccountMessages = viewModel::clearAccountMessages,
@@ -352,6 +366,64 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                     onResetParticipantProfile = viewModel::resetActiveParticipantProfile,
                     modifier = tabModifier
                 )
+            }
+        }
+    }
+
+    if (accountState.pendingAdoptPromptForUid != null) {
+        AdoptOrDiscardGuestDataDialog(
+            onAdopt = { viewModel.resolveGuestDataAdoption(adopt = true) },
+            onStartFresh = { viewModel.resolveGuestDataAdoption(adopt = false) }
+        )
+    }
+}
+
+@Composable
+private fun AdoptOrDiscardGuestDataDialog(
+    onAdopt: () -> Unit,
+    onStartFresh: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = HapticNestedSurface,
+            border = BorderStroke(1.dp, HapticBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "Existing quiz data found",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HapticWhite
+                )
+                Text(
+                    text = "This phone has quiz data that isn't linked to an account. Add it to this account, or start fresh?",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = HapticSecondaryText
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryLimeButton(
+                        text = "Add to my account",
+                        onClick = onAdopt
+                    )
+                    SecondaryDarkButton(
+                        text = "Start fresh",
+                        onClick = onStartFresh,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

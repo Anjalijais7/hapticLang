@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.anjali.hapticlang.data.cloud.SyncState
 import com.anjali.hapticlang.domain.encode.HapticTimings
 import com.anjali.hapticlang.domain.model.CapabilityTier
@@ -52,6 +54,7 @@ import com.anjali.hapticlang.ui.components.PillChip
 import com.anjali.hapticlang.ui.components.PrimaryLimeButton
 import com.anjali.hapticlang.ui.components.SecondaryDarkButton
 import com.anjali.hapticlang.ui.components.hapticSwitchColors
+import com.anjali.hapticlang.ui.theme.HapticBorder
 import com.anjali.hapticlang.ui.theme.HapticError
 import com.anjali.hapticlang.ui.theme.HapticInactiveTrack
 import com.anjali.hapticlang.ui.theme.HapticLime
@@ -76,6 +79,8 @@ fun SettingsScreen(
     onSignUp: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onSendPasswordReset: (email: String) -> Unit,
     onSignOut: () -> Unit,
+    onConfirmForceSignOut: () -> Unit,
+    onDismissSignOutUnsyncedConfirm: () -> Unit,
     onSyncNow: () -> Unit,
     onDeleteCloudData: () -> Unit,
     onClearAccountMessages: () -> Unit,
@@ -419,6 +424,8 @@ fun SettingsScreen(
             onSignUp = onSignUp,
             onSendPasswordReset = onSendPasswordReset,
             onSignOut = onSignOut,
+            onConfirmForceSignOut = onConfirmForceSignOut,
+            onDismissSignOutUnsyncedConfirm = onDismissSignOutUnsyncedConfirm,
             onSyncNow = onSyncNow,
             onDeleteCloudData = onDeleteCloudData,
             onClearAccountMessages = onClearAccountMessages
@@ -490,6 +497,8 @@ private fun AccountCard(
     onSignUp: (email: String, password: String, onSuccess: () -> Unit) -> Unit,
     onSendPasswordReset: (email: String) -> Unit,
     onSignOut: () -> Unit,
+    onConfirmForceSignOut: () -> Unit,
+    onDismissSignOutUnsyncedConfirm: () -> Unit,
     onSyncNow: () -> Unit,
     onDeleteCloudData: () -> Unit,
     onClearAccountMessages: () -> Unit
@@ -655,7 +664,9 @@ private fun AccountCard(
                 )
             }
 
-            val isBusy = accountState.syncState is SyncState.Syncing || accountState.isDeletingCloudData
+            val isBusy = accountState.syncState is SyncState.Syncing ||
+                accountState.isDeletingCloudData ||
+                accountState.isSigningOut
 
             PrimaryLimeButton(
                 text = if (accountState.syncState is SyncState.Syncing) "Syncing..." else "Sync now",
@@ -668,7 +679,7 @@ private fun AccountCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SecondaryDarkButton(
-                    text = "Sign out",
+                    text = if (accountState.isSigningOut) "Signing out..." else "Sign out",
                     enabled = !isBusy,
                     onClick = { confirmSignOut = true },
                     modifier = Modifier.weight(1f)
@@ -691,7 +702,9 @@ private fun AccountCard(
             textContentColor = HapticSecondaryText,
             title = { Text("Sign out?") },
             text = {
-                Text("Your quiz records, profiles, and settings stay safely on this phone.")
+                Text(
+                    "Your data is saved in your account. Signing out removes it from this phone, and you can get it back by signing in."
+                )
             },
             confirmButton = {
                 TextButton(
@@ -713,6 +726,65 @@ private fun AccountCard(
                 }
             }
         )
+    }
+
+    if (accountState.showSignOutUnsyncedConfirm) {
+        Dialog(onDismissRequest = onDismissSignOutUnsyncedConfirm) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = HapticNestedSurface,
+                border = BorderStroke(1.dp, HapticBorder)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Unsynced data",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HapticWhite
+                    )
+                    Text(
+                        text = "Some data hasn't been uploaded and will be lost if you sign out. Sign out anyway?",
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = HapticSecondaryText
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            onClick = onConfirmForceSignOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp),
+                            shape = CircleShape,
+                            color = HapticError,
+                            contentColor = HapticWhite
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    text = "Sign out anyway",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = HapticWhite
+                                )
+                            }
+                        }
+                        SecondaryDarkButton(
+                            text = "Cancel",
+                            onClick = onDismissSignOutUnsyncedConfirm,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (confirmDeleteCloud) {
