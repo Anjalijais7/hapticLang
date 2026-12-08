@@ -321,6 +321,7 @@ private fun HapticLangAppShell(viewModel: HapticLangViewModel) {
                 AppTab.QUIZ -> QuizScreen(
                     uiState = uiState,
                     quizPhase = quizPhase,
+                    records = quizRecords,
                     playbackState = playbackState,
                     onStartRound = viewModel::startQuizRound,
                     onPlayTrial = viewModel::playQuizTrial,

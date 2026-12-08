@@ -1,15 +1,22 @@
 package com.anjali.hapticlang.ui.screens
 
 import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,22 +33,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.anjali.hapticlang.data.ProfileStore
 import com.anjali.hapticlang.domain.model.CapabilityTier
 import com.anjali.hapticlang.domain.model.Confirm
 import com.anjali.hapticlang.domain.model.Direction
 import com.anjali.hapticlang.domain.model.Distance
 import com.anjali.hapticlang.domain.model.Urgency
 import com.anjali.hapticlang.domain.quiz.CaseState
+import com.anjali.hapticlang.domain.quiz.ElementWeakness
 import com.anjali.hapticlang.domain.quiz.FieldScore
 import com.anjali.hapticlang.domain.quiz.HoldingType
 import com.anjali.hapticlang.domain.quiz.QuizEngine
+import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
+import com.anjali.hapticlang.domain.quiz.WeaknessModel
 import com.anjali.hapticlang.ui.HapticUiState
 import com.anjali.hapticlang.ui.PlaybackState
 import com.anjali.hapticlang.ui.QuizPhase
@@ -49,6 +63,8 @@ import com.anjali.hapticlang.ui.components.PillChip
 import com.anjali.hapticlang.ui.components.QuizAnswerPill
 import com.anjali.hapticlang.ui.components.QuizAnswerVisualState
 import com.anjali.hapticlang.ui.components.hapticSwitchColors
+import com.anjali.hapticlang.ui.theme.HapticLime
+import com.anjali.hapticlang.ui.theme.HapticNestedSurface
 import com.anjali.hapticlang.ui.theme.HapticSecondaryText
 import com.anjali.hapticlang.ui.theme.HapticWhite
 
@@ -60,8 +76,9 @@ import com.anjali.hapticlang.ui.theme.HapticWhite
 fun QuizScreen(
     uiState: HapticUiState,
     quizPhase: QuizPhase,
+    records: List<QuizRecord>,
     playbackState: PlaybackState,
-    onStartRound: (String, QuizRoundType, Int, Boolean, HoldingType, CaseState) -> Unit,
+    onStartRound: (String, QuizRoundType, Int, Boolean, HoldingType, CaseState, Boolean) -> Unit,
     onPlayTrial: () -> Unit,
     onSelectUrgency: (Urgency) -> Unit,
     onSelectDirection: (Direction) -> Unit,
@@ -77,6 +94,7 @@ fun QuizScreen(
     when (quizPhase) {
         is QuizPhase.Setup -> QuizSetupContent(
             uiState = uiState,
+            records = records,
             onStartRound = onStartRound,
             modifier = modifier
         )
@@ -107,7 +125,8 @@ fun QuizScreen(
 @Composable
 private fun QuizSetupContent(
     uiState: HapticUiState,
-    onStartRound: (String, QuizRoundType, Int, Boolean, HoldingType, CaseState) -> Unit,
+    records: List<QuizRecord>,
+    onStartRound: (String, QuizRoundType, Int, Boolean, HoldingType, CaseState, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var participant by rememberSaveable { mutableStateOf(uiState.activeParticipant) }
@@ -117,11 +136,19 @@ private fun QuizSetupContent(
     var trialCount by rememberSaveable { mutableIntStateOf(QuizEngine.DEFAULT_TRIAL_COUNT) }
     var roundType by rememberSaveable { mutableStateOf(QuizRoundType.PRE) }
     var showFeedback by rememberSaveable { mutableStateOf(true) }
+    var focusWeakSpots by rememberSaveable { mutableStateOf(true) }
     var holding by rememberSaveable { mutableStateOf(HoldingType.HAND) }
     var caseState by rememberSaveable { mutableStateOf(CaseState.ON) }
 
     val isPre = roundType == QuizRoundType.PRE
+    val isPractice = roundType == QuizRoundType.PRACTICE
     val effectiveFeedback = QuizEngine.effectiveFeedbackEnabled(roundType, showFeedback)
+    val effectiveFocusWeakSpots = isPractice && focusWeakSpots
+
+    val normalizedParticipant = ProfileStore.normalizeLabel(participant)
+    val weaknessModel = remember(records, normalizedParticipant) {
+        WeaknessModel.fromRecords(participant = normalizedParticipant, records = records)
+    }
 
     Column(
         modifier = modifier
@@ -189,6 +216,37 @@ private fun QuizSetupContent(
             }
         }
 
+        if (isPractice) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Focus on my weak spots",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Switch(
+                        checked = focusWeakSpots,
+                        onCheckedChange = { focusWeakSpots = it },
+                        colors = hapticSwitchColors()
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = "PRE and POST rounds stay random so the test is fair.",
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = HapticSecondaryText,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
         ChipGroup(
             label = "Phone held",
             options = HoldingType.entries,
@@ -224,6 +282,8 @@ private fun QuizSetupContent(
             }
         }
 
+        WeakSpotsCard(weaknessModel = weaknessModel)
+
         val hasVibrator = uiState.detectedTier != CapabilityTier.NONE
         if (!hasVibrator) {
             Text(
@@ -235,13 +295,103 @@ private fun QuizSetupContent(
 
         Button(
             onClick = {
-                onStartRound(participant, roundType, trialCount, effectiveFeedback, holding, caseState)
+                onStartRound(
+                    participant,
+                    roundType,
+                    trialCount,
+                    effectiveFeedback,
+                    holding,
+                    caseState,
+                    effectiveFocusWeakSpots
+                )
             },
             enabled = hasVibrator,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Start Quiz ($trialCount trials)")
         }
+    }
+}
+
+@Composable
+private fun WeakSpotsCard(
+    weaknessModel: WeaknessModel,
+    modifier: Modifier = Modifier
+) {
+    val pillCardShape = RoundedCornerShape(24.dp)
+    val topSpots = weaknessModel.topWeakElements(3)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(pillCardShape)
+            .background(HapticNestedSurface, pillCardShape)
+            .border(width = 1.dp, color = HapticLime.copy(alpha = 0.55f), shape = pillCardShape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(modifier = Modifier.size(8.dp)) {
+                    drawCircle(color = HapticLime)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Weak spots",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HapticLime
+                )
+            }
+            if (weaknessModel.totalTrials >= QuizEngine.MIN_ADAPTIVE_TRIALS) {
+                Text(
+                    text = "${weaknessModel.totalTrials} trials",
+                    fontSize = 11.sp,
+                    color = HapticSecondaryText
+                )
+            }
+        }
+
+        if (weaknessModel.totalTrials < QuizEngine.MIN_ADAPTIVE_TRIALS) {
+            Text(
+                text = "Complete at least 5 quiz trials to see your weak spots.",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = HapticWhite
+            )
+        } else if (topSpots.isEmpty()) {
+            Text(
+                text = "No weak spots yet — every element answered accurately.",
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = HapticWhite
+            )
+        } else {
+            topSpots.forEach { spot ->
+                Text(
+                    text = formatWeakSpotLine(spot),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = HapticWhite
+                )
+            }
+        }
+    }
+}
+
+private fun formatWeakSpotLine(spot: ElementWeakness): String {
+    val base = "${spot.element.displayName}: ${spot.wrongCount} of ${spot.totalCount} wrong"
+    val confused = spot.mostConfusedWith
+    return when {
+        confused != null && spot.mostConfusedCount >= 2 ->
+            "$base, often mixed up with ${confused.shortLabel}"
+        confused != null && spot.mostConfusedCount == 1 ->
+            "$base, mixed up with ${confused.shortLabel}"
+        else -> base
     }
 }
 
@@ -467,6 +617,22 @@ private fun QuizSummaryContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                 )
             }
+        }
+
+        if (phase.isAdaptivePractice) {
+            val nextFocusText = when {
+                phase.nextWeakSpots.isNotEmpty() ->
+                    "Next time you'll see more of: ${phase.nextWeakSpots.joinToString(", ") { it.element.displayName }}"
+                phase.totalParticipantTrials < QuizEngine.MIN_ADAPTIVE_TRIALS ->
+                    "Next time you'll see more of: complete ${QuizEngine.MIN_ADAPTIVE_TRIALS - phase.totalParticipantTrials} more trials to focus on weak spots"
+                else ->
+                    "Next time you'll see more of: balanced mix (no weak spots yet)"
+            }
+            Text(
+                text = nextFocusText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = HapticLime
+            )
         }
 
         OutlinedButton(

@@ -34,12 +34,15 @@ import com.anjali.hapticlang.domain.profile.ParticipantProfileState
 import com.anjali.hapticlang.domain.profile.PersonalisationEngine
 import com.anjali.hapticlang.domain.profile.ProfileValidator
 import com.anjali.hapticlang.domain.quiz.CaseState
+import com.anjali.hapticlang.domain.quiz.ElementWeakness
 import com.anjali.hapticlang.domain.quiz.HoldingType
 import com.anjali.hapticlang.domain.quiz.QuizEngine
 import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
 import com.anjali.hapticlang.domain.quiz.QuizSummary
 import com.anjali.hapticlang.domain.quiz.Scoring
+import com.anjali.hapticlang.domain.quiz.SelectionMode
+import com.anjali.hapticlang.domain.quiz.WeaknessModel
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,7 +127,9 @@ sealed interface QuizPhase {
         val selectedDirection: Direction? = null,
         val selectedDistance: Distance? = null,
         val selectedConfirm: Confirm? = null,
-        val roundRecords: List<QuizRecord> = emptyList()
+        val roundRecords: List<QuizRecord> = emptyList(),
+        val selectionMode: SelectionMode = SelectionMode.RANDOM,
+        val isAdaptivePractice: Boolean = false
     ) : QuizPhase {
         val currentTrialNumber: Int get() = currentIndex + 1
         val expectedMessage: HapticMessage get() = trials[currentIndex]
@@ -161,7 +166,11 @@ sealed interface QuizPhase {
         val previousProfile: UserProfile,
         val updatedProfile: UserProfile,
         val previousVersion: Int,
-        val newVersion: Int
+        val newVersion: Int,
+        val selectionMode: SelectionMode = SelectionMode.RANDOM,
+        val isAdaptivePractice: Boolean = false,
+        val nextWeakSpots: List<ElementWeakness> = emptyList(),
+        val totalParticipantTrials: Int = 0
     ) : QuizPhase
 }
 
@@ -705,7 +714,8 @@ class HapticLangViewModel(
         trialCount: Int,
         requestedFeedback: Boolean,
         holding: HoldingType,
-        caseState: CaseState
+        caseState: CaseState,
+        focusWeakSpots: Boolean = true
     ) {
         playbackController.cancel()
         val label = ProfileStore.normalizeLabel(participant)
@@ -717,23 +727,49 @@ class HapticLangViewModel(
         val nowSeed = System.nanoTime()
         val initialSeed = if (nowSeed == lastUsedSeed) nowSeed + 1L else nowSeed
 
-        // Ensure a participant's POST round never receives an identical sequence to their PRE round.
-        val forbiddenPreSequences = if (roundType == QuizRoundType.POST) {
-            _quizRecords.value
-                .filter { it.participant == label && it.roundType == QuizRoundType.PRE }
-                .groupBy { it.seed }
-                .values
-                .map { group -> group.sortedBy { it.trialNumber }.map { it.expected } }
-                .toSet()
-        } else {
-            emptySet()
-        }
+        val isAdaptivePractice = roundType == QuizRoundType.PRACTICE && focusWeakSpots
+        val seed: Long
+        val trials: List<HapticMessage>
+        val selectionMode: SelectionMode
 
-        val (seed, trials) = QuizEngine.generateDistinctTrials(
-            trialCount = trialCount,
-            initialSeed = initialSeed,
-            forbiddenSequences = forbiddenPreSequences
-        )
+        if (isAdaptivePractice) {
+            val weaknessModel = WeaknessModel.fromRecords(
+                participant = label,
+                records = _quizRecords.value
+            )
+            seed = initialSeed
+            trials = QuizEngine.generateAdaptiveTrials(
+                seed = seed,
+                count = trialCount,
+                weaknessModel = weaknessModel
+            )
+            selectionMode = if (weaknessModel.totalTrials >= QuizEngine.MIN_ADAPTIVE_TRIALS) {
+                SelectionMode.ADAPTIVE
+            } else {
+                SelectionMode.RANDOM
+            }
+        } else {
+            // Ensure a participant's POST round never receives an identical sequence to their PRE round.
+            val forbiddenPreSequences = if (roundType == QuizRoundType.POST) {
+                _quizRecords.value
+                    .filter { it.participant == label && it.roundType == QuizRoundType.PRE }
+                    .groupBy { it.seed }
+                    .values
+                    .map { group -> group.sortedBy { it.trialNumber }.map { it.expected } }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+
+            val generated = QuizEngine.generateDistinctTrials(
+                trialCount = trialCount,
+                initialSeed = initialSeed,
+                forbiddenSequences = forbiddenPreSequences
+            )
+            seed = generated.first
+            trials = generated.second
+            selectionMode = SelectionMode.RANDOM
+        }
         lastUsedSeed = seed
 
         _quizPhase.value = QuizPhase.InProgress(
@@ -746,7 +782,9 @@ class HapticLangViewModel(
             caseState = caseState,
             profileAtStart = participantProfile,
             profileVersionAtStart = participantVersion,
-            trials = trials
+            trials = trials,
+            selectionMode = selectionMode,
+            isAdaptivePractice = isAdaptivePractice
         )
     }
 
@@ -836,7 +874,8 @@ class HapticLangViewModel(
             caseState = phase.caseState,
             profile = phase.profileAtStart,
             profileVersion = phase.profileVersionAtStart,
-            id = CloudSyncEngine.buildTrialRecordId(phase.roundId, phase.currentTrialNumber)
+            id = CloudSyncEngine.buildTrialRecordId(phase.roundId, phase.currentTrialNumber),
+            selectionMode = phase.selectionMode
         )
 
         viewModelScope.launch {
@@ -928,6 +967,12 @@ class HapticLangViewModel(
             }
         }
 
+        val allParticipantRecords = (_quizRecords.value + phase.roundRecords).distinctBy { it.id }
+        val updatedWeaknessModel = WeaknessModel.fromRecords(
+            participant = phase.participant,
+            records = allParticipantRecords
+        )
+
         _quizPhase.value = QuizPhase.Summary(
             participant = phase.participant,
             roundType = phase.roundType,
@@ -936,7 +981,11 @@ class HapticLangViewModel(
             previousProfile = phase.profileAtStart,
             updatedProfile = adaptation.updatedProfile,
             previousVersion = phase.profileVersionAtStart,
-            newVersion = newVersion
+            newVersion = newVersion,
+            selectionMode = phase.selectionMode,
+            isAdaptivePractice = phase.isAdaptivePractice,
+            nextWeakSpots = updatedWeaknessModel.topWeakElements(3),
+            totalParticipantTrials = updatedWeaknessModel.totalTrials
         )
     }
 

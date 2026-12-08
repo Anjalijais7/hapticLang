@@ -26,6 +26,11 @@ enum class CaseState(val label: String) {
     OFF("Off")
 }
 
+enum class SelectionMode {
+    RANDOM,
+    ADAPTIVE
+}
+
 /**
  * Single logged quiz trial with full hardware, environment, context, and profile metadata.
  */
@@ -53,7 +58,8 @@ data class QuizRecord(
     val caseState: CaseState,
     val profile: UserProfile,
     val profileVersion: Int = 1,
-    val id: String = ""
+    val id: String = "",
+    val selectionMode: SelectionMode = SelectionMode.RANDOM
 )
 
 data class FieldScore(

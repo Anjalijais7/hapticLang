@@ -358,8 +358,20 @@ fun ResultsScreen(
             )
         }
 
+        if (results.extraRoundsIgnoredCount > 0) {
+            val roundWord = if (results.extraRoundsIgnoredCount == 1) "round was" else "rounds were"
+            Text(
+                text = "${results.extraRoundsIgnoredCount} extra $roundWord not counted (only each participant's first PRE and latest POST round are used).",
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = HapticSecondaryText
+            )
+        }
+
+        val totalPeopleWord = if (results.totalParticipants == 1) "participant" else "participants"
+        val pairedPeopleWord = if (results.pairedParticipantCount == 1) "participant" else "participants"
         Text(
-            text = "Pilot study: ${results.totalParticipants} participants, ${results.totalTrials} trials. Results are indicative, not statistically conclusive.",
+            text = "Pilot study: ${results.totalParticipants} $totalPeopleWord, ${results.totalTrials} trials (${results.pairedParticipantCount} $pairedPeopleWord with both PRE and POST). Results are indicative, not statistically conclusive.",
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = HapticSecondaryText
@@ -499,8 +511,12 @@ private fun OverallRecognitionHeroCard(
     animProgress: Float,
     onShowInfo: () -> Unit
 ) {
-    val pre = results.preSummary.fullMessage
-    val post = results.postSummary.fullMessage
+    val pre = if (results.pairedParticipantCount > 0) {
+        results.pairedPreSummary.fullMessage
+    } else {
+        results.preSummary.fullMessage
+    }
+    val post = results.pairedPostSummary.fullMessage
     val deltaPts = ResultsAnalyzer.deltaPercentPoints(pre, post)
 
     val chipText = when {
@@ -514,7 +530,9 @@ private fun OverallRecognitionHeroCard(
     }
     val chipDotColor = if (deltaPts != null && deltaPts < 0) HapticError else HapticLime
 
-    val postPoints = results.participantRows.mapNotNull { it.postFullAccuracy?.toFloat() }
+    val postPoints = results.participantRows
+        .filter { it.preFullAccuracy != null && it.postFullAccuracy != null }
+        .mapNotNull { it.postFullAccuracy?.toFloat() }
     val showSparkline = postPoints.size >= 2
 
     AppCard {
@@ -595,12 +613,14 @@ private fun AccuracyByFieldCard(
     animProgress: Float,
     onShowInfo: () -> Unit
 ) {
+    val preSrc = if (results.pairedParticipantCount > 0) results.pairedPreSummary else results.preSummary
+    val postSrc = results.pairedPostSummary
     val entries = remember(results) {
         listOf(
-            FieldBarEntry("Urgency", results.preSummary.urgency, results.postSummary.urgency),
-            FieldBarEntry("Direction", results.preSummary.direction, results.postSummary.direction),
-            FieldBarEntry("Distance", results.preSummary.distance, results.postSummary.distance),
-            FieldBarEntry("Confirm", results.preSummary.confirm, results.postSummary.confirm)
+            FieldBarEntry("Urgency", preSrc.urgency, postSrc.urgency),
+            FieldBarEntry("Direction", preSrc.direction, postSrc.direction),
+            FieldBarEntry("Distance", preSrc.distance, postSrc.distance),
+            FieldBarEntry("Confirm", preSrc.confirm, postSrc.confirm)
         )
     }
 
@@ -816,7 +836,11 @@ private fun AccuracyByFieldCard(
                     if (selectedEntry.post.total > 0) selectedEntry.post.accuracy.toFloat() else 0f
                 ).coerceIn(0f, 1f) * animProgress
                 val barPeakY = topPad + chartH * (1f - highestBarRatio)
-                val tooltipText = "PRE ${formatPct(selectedEntry.pre)} to POST ${formatPct(selectedEntry.post)}"
+                val tooltipText = if (selectedEntry.post.total > 0) {
+                    "PRE ${formatPct(selectedEntry.pre)} to POST ${formatPct(selectedEntry.post)}"
+                } else {
+                    "PRE ${formatPct(selectedEntry.pre)} (POST not done yet)"
+                }
                 val measuredTip = textMeasurer.measure(tooltipText, tooltipStyle)
                 val tipPadH = 10.dp.toPx()
                 val tipPadV = 4.dp.toPx()
@@ -889,7 +913,7 @@ private fun PerFieldAccuracyCard(
     animProgress: Float,
     onShowInfo: () -> Unit
 ) {
-    val post = results.postSummary
+    val post = results.pairedPostSummary
     val items = listOf(
         "Urgency" to post.urgency,
         "Direction" to post.direction,
@@ -1019,7 +1043,8 @@ private fun ByParticipantCard(
                         val y = topPad + chartH * (1f - acc.toFloat().coerceIn(0f, 1f) * animProgress)
                         preCoords.add(Offset(x, y) to acc)
                     }
-                    row.postFullAccuracy?.let { acc ->
+                    if (row.preFullAccuracy != null && row.postFullAccuracy != null) {
+                        val acc = row.postFullAccuracy
                         val y = topPad + chartH * (1f - acc.toFloat().coerceIn(0f, 1f) * animProgress)
                         postCoords.add(Offset(x, y) to acc)
                     }
@@ -1099,9 +1124,10 @@ private fun ByParticipantCard(
                 }
             }
         } else {
-            // Fewer than 2 participants: show a pill-bar pair for PRE vs POST
+            // Fewer than 2 participants: show PRE bar, and POST bar only when both PRE and POST exist
             val single = rows.firstOrNull()
             if (single != null) {
+                val showPostBar = single.preFullAccuracy != null && single.postFullAccuracy != null
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1129,7 +1155,7 @@ private fun ByParticipantCard(
                     val radius = CornerRadius(barW / 2f, barW / 2f)
                     val pairGap = 24.dp.toPx()
                     val centerX = leftPad + chartW / 2f
-                    val preLeft = centerX - barW - pairGap / 2f
+                    val preLeft = if (showPostBar) centerX - barW - pairGap / 2f else centerX - barW / 2f
                     val postLeft = centerX + pairGap / 2f
 
                     // Background capsule tracks
@@ -1139,12 +1165,14 @@ private fun ByParticipantCard(
                         size = Size(barW, chartH),
                         cornerRadius = radius
                     )
-                    drawRoundRect(
-                        color = HapticInactiveTrack.copy(alpha = 0.25f),
-                        topLeft = Offset(postLeft, topPad),
-                        size = Size(barW, chartH),
-                        cornerRadius = radius
-                    )
+                    if (showPostBar) {
+                        drawRoundRect(
+                            color = HapticInactiveTrack.copy(alpha = 0.25f),
+                            topLeft = Offset(postLeft, topPad),
+                            size = Size(barW, chartH),
+                            cornerRadius = radius
+                        )
+                    }
 
                     single.preFullAccuracy?.let { acc ->
                         val h = (chartH * acc.toFloat().coerceIn(0f, 1f) * animProgress).coerceAtLeast(barW * 0.6f)
@@ -1165,7 +1193,8 @@ private fun ByParticipantCard(
                         )
                     }
 
-                    single.postFullAccuracy?.let { acc ->
+                    if (showPostBar) {
+                        val acc = single.postFullAccuracy
                         val h = (chartH * acc.toFloat().coerceIn(0f, 1f) * animProgress).coerceAtLeast(barW * 0.6f)
                         val barTop = topPad + chartH - h
                         drawRoundRect(
@@ -1193,11 +1222,13 @@ private fun ByParticipantCard(
                         preLabel,
                         topLeft = Offset(preLeft + (barW - preLabel.size.width) / 2f, topPad + chartH + 8.dp.toPx())
                     )
-                    val postLabel = textMeasurer.measure("POST", axisStyle)
-                    drawText(
-                        postLabel,
-                        topLeft = Offset(postLeft + (barW - postLabel.size.width) / 2f, topPad + chartH + 8.dp.toPx())
-                    )
+                    if (showPostBar) {
+                        val postLabel = textMeasurer.measure("POST", axisStyle)
+                        drawText(
+                            postLabel,
+                            topLeft = Offset(postLeft + (barW - postLabel.size.width) / 2f, topPad + chartH + 8.dp.toPx())
+                        )
+                    }
                 }
             }
         }
@@ -1436,10 +1467,23 @@ private fun ParticipantsListCard(
                 null
             }
             val titleSuffix = if (selectedParticipant == row.participant) " (filtered)" else ""
+            val subtitle = when {
+                row.preFullAccuracy != null && row.postFullAccuracy == null ->
+                    "PRE $prePct • POST not done yet • ${row.trialCount} trials"
+                row.preFullAccuracy == null && row.postFullAccuracy != null ->
+                    "PRE — • POST $postPct • ${row.trialCount} trials"
+                else ->
+                    "PRE $prePct to POST $postPct • ${row.trialCount} trials"
+            }
+            val trailing = when {
+                delta != null -> delta
+                row.preFullAccuracy != null -> prePct
+                else -> postPct
+            }
             ListRow(
                 title = "${row.participant}$titleSuffix",
-                subtitle = "PRE $prePct to POST $postPct • ${row.trialCount} trials",
-                trailingText = delta ?: postPct,
+                subtitle = subtitle,
+                trailingText = trailing,
                 onClick = { onToggleParticipant(row.participant) }
             )
         }

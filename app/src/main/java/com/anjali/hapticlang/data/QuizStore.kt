@@ -17,6 +17,7 @@ import com.anjali.hapticlang.domain.quiz.CaseState
 import com.anjali.hapticlang.domain.quiz.HoldingType
 import com.anjali.hapticlang.domain.quiz.QuizRecord
 import com.anjali.hapticlang.domain.quiz.QuizRoundType
+import com.anjali.hapticlang.domain.quiz.SelectionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -126,11 +127,15 @@ class QuizStore(private val context: Context) {
         put("caseState", r.caseState.name)
         put("profile", profileToJson(r.profile))
         put("profileVersion", r.profileVersion)
+        put("selectionMode", r.selectionMode.name)
     }
 
     private fun jsonToRecord(obj: JSONObject): QuizRecord? = runCatching {
         val expected = jsonToMessage(obj.getJSONObject("expected"))
         val actual = jsonToMessage(obj.getJSONObject("actual"))
+        val selectionMode = obj.optString("selectionMode", SelectionMode.RANDOM.name).let { raw ->
+            runCatching { SelectionMode.valueOf(raw) }.getOrDefault(SelectionMode.RANDOM)
+        }
         QuizRecord(
             participant = obj.getString("participant"),
             timestampMs = obj.getLong("timestampMs"),
@@ -155,7 +160,8 @@ class QuizStore(private val context: Context) {
             caseState = CaseState.valueOf(obj.getString("caseState")),
             profile = jsonToProfile(obj.getJSONObject("profile")),
             profileVersion = obj.optInt("profileVersion", 1),
-            id = obj.optString("id", "")
+            id = obj.optString("id", ""),
+            selectionMode = selectionMode
         )
     }.getOrNull()
 
